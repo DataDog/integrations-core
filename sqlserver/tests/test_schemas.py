@@ -146,6 +146,45 @@ def test_columns(dbm_instance, integration_check):
             if row['table_name'] == 'cities':
                 columns = json.loads(row['columns'])
                 assert columns[0]['name'] is not None
+            if row['table_name'] == 'Restaurants':
+                _assert_restaurants_column_order(json.loads(row['columns']))
+
+
+def _column_positions(columns):
+    return [(column['name'], column['ordinal_position']) for column in columns]
+
+
+def _assert_restaurants_column_order(columns):
+    # Declaration order is the reverse of alphabetical order, so sorting by name would fail here.
+    assert _column_positions(columns) == [('RestaurantName', '1'), ('District', '2'), ('Cuisine', '3')]
+
+
+@pytest.mark.parametrize("major_version", [common.SQLSERVER_MAJOR_VERSION, 13], ids=["modern", "legacy"])
+def test_column_ordinal_position_has_no_gap_after_dropped_column(
+    dbm_instance: dict, integration_check: Callable[..., SQLServer], sa_conn, major_version: int
+):
+    table_name = 'dropped_column'
+    with sa_conn.cursor() as cursor:
+        cursor.execute('USE {}'.format(SCHEMA_DATABASE))
+        cursor.execute('DROP TABLE IF EXISTS test_schema.{}'.format(table_name))
+        cursor.execute('CREATE TABLE test_schema.{} (d INT, c INT, b INT, a INT)'.format(table_name))
+        cursor.execute('ALTER TABLE test_schema.{} DROP COLUMN c'.format(table_name))
+
+    try:
+        check = integration_check(dbm_instance)
+        check.static_info_cache[STATIC_INFO_MAJOR_VERSION] = major_version
+        collector = create_schema_collector(check)
+
+        with open_tables_query(collector) as (tables, cursor):
+            row = next(row for row in cursor.fetchall_dict() if row['table_name'] == table_name)
+            mapped = tables._map_row({"name": SCHEMA_DATABASE}, row)
+
+        columns = mapped['schemas'][0]['tables'][0]['columns']
+        assert _column_positions(columns) == [('d', '1'), ('b', '2'), ('a', '3')]
+    finally:
+        with sa_conn.cursor() as cursor:
+            cursor.execute('USE {}'.format(SCHEMA_DATABASE))
+            cursor.execute('DROP TABLE IF EXISTS test_schema.{}'.format(table_name))
 
 
 def test_indexes(dbm_instance, integration_check):
@@ -327,3 +366,16 @@ def test_indexes_pre_2017(dbm_instance, integration_check):
         rows = {row['table_name']: row for row in cursor.fetchall_dict()}
         _assert_include_split(_legacy_indexes(tables, rows['index_coverage']))
         _assert_key_order(_legacy_indexes(tables, rows['key_order']))
+
+
+def test_columns_pre_2017(dbm_instance, integration_check):
+    check = integration_check(dbm_instance)
+    check.static_info_cache[STATIC_INFO_MAJOR_VERSION] = 13
+    collector = create_schema_collector(check)
+
+    with open_tables_query(collector) as (tables, cursor):
+        assert tables._is_2016_or_earlier
+        row = next(row for row in cursor.fetchall_dict() if row['table_name'] == 'Restaurants')
+        mapped = tables._map_row({"name": SCHEMA_DATABASE}, row)
+
+    _assert_restaurants_column_order(mapped['schemas'][0]['tables'][0]['columns'])

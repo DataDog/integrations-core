@@ -57,15 +57,19 @@ COLUMN_LENGTHS = """
     CASE WHEN t.name IN ('decimal', 'numeric', 'datetime2', 'time', 'datetimeoffset')
         THEN c.scale END AS [scale]"""
 
+# column_id keeps a gap after ALTER TABLE ... DROP COLUMN. ordinal_position is
+# numbered 1..N instead, so it matches the column's position in SELECT *.
 COLUMN_QUERY = f"""
 SELECT
     c.name, t.name as data_type, coalesce(dc.definition, 'None') as "default", c.is_nullable AS nullable,
-    {COLUMN_LENGTHS}
+    {COLUMN_LENGTHS},
+    CONVERT(varchar(10), ROW_NUMBER() OVER (ORDER BY c.column_id)) AS ordinal_position
 FROM
     sys.columns c
     INNER JOIN sys.types t ON c.user_type_id = t.user_type_id
     LEFT JOIN sys.default_constraints dc ON c.default_object_id = dc.object_id
 WHERE c.object_id = schema_tables.table_id
+ORDER BY c.column_id
 """
 
 VIEW_COLUMN_QUERY = f"""
