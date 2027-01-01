@@ -530,6 +530,11 @@ datadog_checks_base/datadog_checks/base/checks/windows/              @DataDog/wi
 /automox/metadata.csv                                                @DataDog/cloud-siem @DataDog/documentation
 /automox/assets/logs/                                                @DataDog/cloud-siem @DataDog/documentation @DataDog/logs-integrations-reviewers
 
+/socket/                                                             @DataDog/cloud-siem
+/socket/*.md                                                         @DataDog/cloud-siem @DataDog/documentation
+/socket/manifest.json                                                @DataDog/cloud-siem @DataDog/documentation
+/socket/assets/logs/                                                 @DataDog/cloud-siem @DataDog/documentation @DataDog/logs-integrations-reviewers
+
 
 /bluecat_integrity/                                                  @DataDog/saas-integrations
 /bluecat_integrity/*.md                                              @DataDog/saas-integrations @DataDog/documentation
