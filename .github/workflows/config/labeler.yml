@@ -1401,6 +1401,10 @@ integration/watchguard_firebox:
 - changed-files:
   - any-glob-to-any-file:
     - watchguard_firebox/**/*
+integration/watermarkpodautoscaler:
+- changed-files:
+  - any-glob-to-any-file:
+    - watermarkpodautoscaler/**/*
 integration/wazuh:
 - changed-files:
   - any-glob-to-any-file:

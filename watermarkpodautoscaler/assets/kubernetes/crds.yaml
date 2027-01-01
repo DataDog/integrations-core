@@ -1,0 +1,161 @@
+# yaml-language-server: $schema=crds.schema.json  # TODO confirm: path to the shared crds.schema.json once it lands in the repo
+# Source: github.com/DataDog/watermarkpodautoscaler @ v0.13.0-rc.2
+schema_version: 1
+integration: watermarkpodautoscaler   # new, auto-installed integration (no tile yet)
+metrics_namespace: watermarkpodautoscaler
+operators:
+  - name: watermarkpodautoscaler-controller
+    detect:
+      crd: watermarkpodautoscalers.datadoghq.com
+    tags:
+      - tag: wpa_name
+        from: metadata.name
+      # why: map known workload kinds to standard tags, keep a generic pair for any other kind (e.g. Argo Rollout).
+      - tag: kube_deployment
+        from: spec.scaleTargetRef.name
+        when: spec.scaleTargetRef.kind == "Deployment"
+      - tag: kube_stateful_set
+        from: spec.scaleTargetRef.name
+        when: spec.scaleTargetRef.kind == "StatefulSet"
+      - tag: wpa_target_kind
+        from: spec.scaleTargetRef.kind
+      - tag: wpa_target_name
+        from: spec.scaleTargetRef.name
+
+    controller:
+      autodiscovery:
+        # Image: gcr.io/datadoghq/watermarkpodautoscaler (chart values.yaml)
+        ad_identifiers: [watermarkpodautoscaler]
+      openmetrics:
+        # main.go: metricsPort = 8383; chart liveness probe and AD annotation both use :8383/metrics.
+        # why: the upstream chart's pod annotation runs the legacy prometheus check and wins over this
+        # ad_identifiers config until the annotation is removed from the chart.
+        endpoint: http://%%host%%:8383/metrics
+        presets: [controller_runtime]   # go.mod: sigs.k8s.io/controller-runtime v0.24.0
+        # controllers/datadoghq/metrics.go, subsystem "wpa_controller".
+        # Skipped: high_watermak/low_watermak (misspelled duplicates), labels_info (label_joins helper),
+        # upscale/downscale_replicas_total and http_client_* (not selected).
+        metrics:
+          # Scaling
+          wpa_controller_value: value
+          wpa_controller_high_watermark: high_watermark
+          wpa_controller_low_watermark: low_watermark
+          wpa_controller_replicas_scaling_proposal: replicas_scaling_proposal
+          wpa_controller_replicas_scaling_effective: replicas_scaling_effective
+          wpa_controller_restricted_scaling: restricted_scaling
+          wpa_controller_min_replicas: min_replicas
+          wpa_controller_max_replicas: max_replicas
+          # State
+          wpa_controller_scaling_active: scaling_active
+          wpa_controller_dry_run: dry_run
+          wpa_controller_conditions: conditions
+          wpa_controller_transition_countdown: transition_countdown
+          wpa_controller_lifecycle_control_status: lifecycle_control_status
+          wpa_controller_converge_towards_watermark: converge_towards_watermark            # new in v0.13.0
+          wpa_controller_converge_towards_watermark_spec: converge_towards_watermark_spec  # new in v0.13.0
+
+    crds:
+      - gvk:
+          group: datadoghq.com
+          versions: [v1alpha1]   # only served and storage version
+          kind: WatermarkPodAutoscaler
+          plural: watermarkpodautoscalers
+        rbac: [list, watch]   # why: informers only list/watch; helm-charts and datadog-operator already grant list/watch on datadoghq.com/*
+        manifests:
+          collect: true
+        indexing:
+          booleans:
+            - spec.dryRun
+            - spec.tolerateZero
+          numbers:
+            - spec.minReplicas
+            - spec.maxReplicas
+            - spec.downscaleForbiddenWindowSeconds
+            - spec.upscaleForbiddenWindowSeconds
+            - spec.downscaleDelayBelowWatermarkSeconds
+            - spec.upscaleDelayAboveWatermarkSeconds
+            - spec.readinessDelaySeconds
+            - spec.minAvailableReplicaPercentage
+            - spec.replicaScalingAbsoluteModulo
+            - status.currentReplicas
+            - status.desiredReplicas
+            - status.observedGeneration
+            - status.scalingEventsCount
+          strings:
+            - spec.algorithm                          # absolute | average
+            - spec.convergeTowardsWatermark           # highwatermark | lowwatermark | disabled
+            - status.defaults.convergeTowardsWatermark  # new in v0.13.0: effective controller default
+            - spec.scaleTargetRef.apiVersion          # why: already a dd-source default (CASCL-1217); dropping it would break saved views
+            - spec.scaleTargetRef.kind
+            - spec.scaleTargetRef.name
+            - status.lastScaleTime
+            - status.lastConditionType
+            - status.lastConditionState
+          # Not indexed: condition messages (free text), spec.recommender.url and tlsConfig paths (internal endpoints).
+          # why: the CRD sets no x-kubernetes-list-map-keys on conditions, so dd-source can't key them by type yet
+          # and indexes status.conditions.[].status (all types in one field) until upstream adds listMapKey=type.
+          group_by:
+            status.conditions: type
+        metrics:
+          prefix: cr
+          labelsFromPath:
+            wpa_name: [metadata, name]
+            target_name: [spec, scaleTargetRef, name]
+            target_kind: [spec, scaleTargetRef, kind]
+          metrics:
+            - name: desired_replicas
+              help: Replicas the WPA wants
+              each: {type: gauge, gauge: {path: [status, desiredReplicas]}}
+            - name: current_replicas
+              help: Replicas the target runs
+              each: {type: gauge, gauge: {path: [status, currentReplicas]}}
+            # why: lets the at-max-replicas monitor work without the controller scrape.
+            - name: max_replicas
+              help: Upper bound from spec.maxReplicas
+              each: {type: gauge, gauge: {path: [spec, maxReplicas]}}
+            - name: condition
+              help: WPA conditions (AbleToScale, ScalingActive, ScalingLimited, ScalingBlocked, DryRun, BelowLowWatermark, AboveHighWatermark, ConvergeToWatermark)
+              each:
+                type: gauge
+                gauge:
+                  path: [status, conditions]
+                  labelsFromPath: {type: [type]}
+                  valueFrom: [status]
+        events:
+          # From controllers/datadoghq/watermarkpodautoscaler_controller.go + apis/datadoghq/v1alpha1/const.go.
+          # Dropped: NotScaling (Normal, emitted on most reconciles while in a forbidden window).
+          reasons:
+            # Normal
+            - Scaling
+            # Warning: scaling failures
+            - FailedScale
+            - FailedUpdateReplicas
+            - FailedComputeMetricsReplicas
+            - FailedGetExternalMetric
+            - FailedGetResourceMetric
+            # Warning: config / reconcile failures
+            - FailedSpecCheck
+            - FailedProcessWPA
+            - FailedUpdateStatus
+            - FailedGetDatadogMonitor
+        relations:
+          - kind: ${spec.scaleTargetRef.kind}
+            name: spec.scaleTargetRef.name
+        health:
+          # Printer column "scaling active".
+          ready_when: status.conditions[type=ScalingActive].status == "True"
+
+    monitors:
+      - wpa_at_max_replicas.json
+      - wpa_scaling_limited.json
+      - wpa_scaling_not_active.json
+    investigation_triggers:
+      - name: scaling_limited
+        when: field#status.conditions.ScalingLimited.status:"True"
+        for: 15m
+      - name: cannot_scale
+        when: field#status.conditions.AbleToScale.status:"False"
+        for: 5m
+      - name: scaling_not_active
+        when: field#status.conditions.ScalingActive.status:"False"
+        for: 10m
