@@ -1,0 +1,1 @@
+Upgrade securesystemslib to 1.6.0 and in-toto to 3.1.0 and migrate release signing to their current APIs.
