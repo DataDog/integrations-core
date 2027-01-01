@@ -6,6 +6,7 @@ files:
     discovery:
       strategies:
       - strategy: from_ports
+        fallback: false
         port_hints:
         - 3128
         candidates:

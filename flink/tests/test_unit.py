@@ -6,6 +6,7 @@ import copy
 import pytest
 
 from datadog_checks.base.stubs.aggregator import AggregatorStub
+from datadog_checks.base.utils.discovery import Port, Service
 from datadog_checks.flink import FlinkCheck
 
 from .common import COUNTER_METRICS, METRICS, TAGS
@@ -13,6 +14,24 @@ from .common import COUNTER_METRICS, METRICS, TAGS
 pytestmark = [pytest.mark.unit]
 
 OPERATOR_TAGS = TAGS + ["tm_id:tm-1", "job_name:wordcount", "operator_name:Source", "subtask_index:0"]
+
+
+@pytest.mark.parametrize(
+    'ports, expected_endpoints',
+    [
+        ((6122, 6123, 9249, 6124, 6125), ['http://flink:9249/metrics']),
+        ((6122, 6123, 6124, 6125), []),
+        ((), []),
+    ],
+)
+def test_discovery_only_probes_metrics_port(ports: tuple[int, ...], expected_endpoints: list[str]):
+    """AGENT-17508: discovery must not send HTTP probes to Flink RPC/blob ports."""
+    service = Service(id='flink', host='flink', ports=tuple(Port(number=port) for port in ports))
+
+    configs = list(FlinkCheck.generate_configs(service))
+
+    endpoints = [instance['openmetrics_endpoint'] for config in configs for instance in config['instances']]
+    assert endpoints == expected_endpoints
 
 
 def test_check(dd_run_check, aggregator, check, mock_metrics):

@@ -8,6 +8,7 @@ files:
       overrides:
         port_hints:
         - 9249
+        fallback: false
   options:
   - template: init_config
     options:
