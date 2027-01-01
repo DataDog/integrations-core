@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from functools import cache, cached_property, partial
 from typing import TYPE_CHECKING, Callable, Type
@@ -25,6 +26,8 @@ if TYPE_CHECKING:
 # `start_commands` to exhaust the job timeout. Point apt at the generic archive instead.
 APT_MIRRORLIST_FILE = '/etc/apt/mirrorlist.main'
 APT_MIRROR = 'http://archive.ubuntu.com/ubuntu'
+APT_FAILURE_CODE = 100
+APT_RETRY_DELAYS = (5, 15)
 
 CMD_PORT_RANGE = range(20000, 32768)
 CMD_PORT_ATTEMPTS = 100
@@ -116,6 +119,10 @@ class DockerAgent(AgentInterface):
         """
         Execute a lifecycle command and display status messages.
 
+        On Linux containers, `apt`/`apt-get` commands that exit with code 100 (APT's generic
+        failure code, which may not be transient) get up to 3 attempts with backoff; non-`update`
+        commands run `apt-get update` before each retry to refresh stale package indices.
+
         :param command: The command to execute.
         :param start_message: The message to display before the command starts.
         :param end_message_prefix: The prefix for the message displayed after the command finishes.
@@ -123,8 +130,24 @@ class DockerAgent(AgentInterface):
         :param error_message: The error message to raise if the command fails.
         """
         self.app.display_header(start_message)
-        process = self._run_command(command)
-        return_code = process.returncode
+        tokens = {token for arg in command for token in arg.split()}
+        is_apt = not self._is_windows_container and not tokens.isdisjoint({'apt', 'apt-get'})
+        needs_refresh = 'update' not in tokens
+        return_code = self._run_command(command).returncode
+        if is_apt and return_code == APT_FAILURE_CODE:
+            for delay in APT_RETRY_DELAYS:
+                self.app.display_warning(
+                    f'APT exited with code {APT_FAILURE_CODE} (generic APT failure, may not be transient); '
+                    f'retrying in {delay}s'
+                )
+                time.sleep(delay)
+                if needs_refresh:
+                    refresh = self._run_command(self._format_command(['apt-get', 'update']))
+                    if refresh.returncode:
+                        self.app.display_warning(f'apt-get update before retry failed (code: {refresh.returncode})')
+                return_code = self._run_command(command).returncode
+                if return_code != APT_FAILURE_CODE:
+                    break
 
         text_style = self.app._style_level_error if return_code else self.app._style_level_success
         status_text = 'failed' if return_code else 'succeeded'

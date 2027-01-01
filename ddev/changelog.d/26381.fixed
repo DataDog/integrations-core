@@ -1,0 +1,1 @@
+Retry transient APT exit-code-100 failures with backoff during Linux E2E Agent container startup.
