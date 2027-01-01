@@ -302,3 +302,32 @@ def test_events_cursor_survives_restart(get_current_datetime, dd_run_check, aggr
     dd_run_check(restarted)
 
     assert not [e for e in aggregator.events if "ntnx_type:event" in e.get('tags', [])]
+
+
+@pytest.mark.parametrize(
+    "lookback, cursor, expected_start",
+    [
+        pytest.param(None, "2025-10-14T10:15:00Z", "2025-10-14T10:15:00Z", id="unset keeps recent cursor"),
+        pytest.param(None, "2025-10-12T11:15:00Z", "2025-10-13T17:15:00Z", id="unset clamps cursor to 18h"),
+        pytest.param(3600, "2025-10-14T09:00:00Z", "2025-10-14T10:15:00Z", id="set clamps stale cursor"),
+        pytest.param(3600, "2025-10-14T11:00:00Z", "2025-10-14T11:00:00Z", id="set keeps recent cursor"),
+        pytest.param(30, None, "2025-10-14T11:14:30Z", id="set clamps no-cursor start below default window"),
+    ],
+)
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_events_cursor_clamped_to_max_lookback(
+    get_current_datetime, dd_run_check, mock_instance, mock_http_get, mocker, lookback, cursor, expected_start
+):
+    instance = mock_instance.copy()
+    instance["collect_events"] = True
+    if lookback is not None:
+        instance["max_activity_lookback_seconds"] = lookback
+    get_current_datetime.return_value = MOCK_DATETIME
+
+    check = NutanixCheck('nutanix', {}, [instance])
+    dd_run_check(check)
+    check.activity_monitor.last_event_collection_time = cursor
+    list_activity = mocker.spy(check.activity_monitor, "_list_activity")
+    dd_run_check(check)
+
+    list_activity.assert_any_call("api/monitoring/v4.0/serviceability/events", "creationTime", expected_start)

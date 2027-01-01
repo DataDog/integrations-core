@@ -1,0 +1,1 @@
+Add the opt-in `max_activity_lookback_seconds` option to cap how far back event, task, and audit collection goes after a restart, outage, or HA failover, and never collect activity older than 18 hours.
