@@ -1,0 +1,1 @@
+Retry transient GitHub API errors in `ddev validate licenses`, skip unnecessary GitHub probes, and preserve multiple messages per `ValidationTracker` branch.
