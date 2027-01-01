@@ -46,10 +46,13 @@ from ddev.ai.runtime.notices import (
 )
 from ddev.ai.runtime.orchestrator import RunOutcomeStatus
 from ddev.cli.meta.ai.launch import (
+    LaunchIntent,
+    LaunchMode,
+    LaunchRefusedError,
     OrchestratorBuilder,
     OrchestratorLike,
-    build_orchestrator,
     prepare_flow_launch,
+    run_flow,
     run_orchestrator,
 )
 from ddev.cli.meta.ai.rendering import (
@@ -109,11 +112,21 @@ class ExecutionScreen(TogoScreen):
         orchestrator_builder: OrchestratorBuilder | None = None,
         *,
         resume_config: ResumeConfiguration | None = None,
+        launch_intent: LaunchIntent | None = None,
     ) -> None:
         super().__init__()
+        if launch_intent is None:
+            resolved_intent = LaunchIntent.resume() if resume else LaunchIntent.fresh_only()
+        else:
+            if resume and launch_intent.mode is not LaunchMode.RESUME:
+                raise ValueError(
+                    f"Conflicting launch arguments: resume=True cannot be used with mode={launch_intent.mode.value!r}."
+                )
+            resolved_intent = launch_intent
         self.flow = flow
         self.runtime_variables = runtime_variables
-        self.resume = resume
+        self._launch_intent = resolved_intent
+        self.resume = resolved_intent.mode is LaunchMode.RESUME
         self._resume_config = resume_config
         self._runs_dir = runs_dir
         self._orchestrator_builder = orchestrator_builder
@@ -224,9 +237,19 @@ class ExecutionScreen(TogoScreen):
     async def _run_orchestrator(self) -> None:
         from ddev.cli.meta.ai.tui.bridge import subscribe_to_run_events
 
-        def _build(events: RunEvents) -> OrchestratorLike:
+        try:
             if self._orchestrator_builder is not None:
-                orchestrator = self._orchestrator_builder(events)
+                builder = self._orchestrator_builder
+
+                def _build(events: RunEvents) -> OrchestratorLike:
+                    orchestrator = builder(events)
+                    self._orchestrator = orchestrator
+                    return orchestrator
+
+                outcome = await run_orchestrator(
+                    _build,
+                    observe=lambda events: subscribe_to_run_events(events, self.togo_app),
+                )
             else:
                 prepared = prepare_flow_launch(
                     self.flow,
@@ -234,23 +257,21 @@ class ExecutionScreen(TogoScreen):
                     phase_registry=self.togo_app.phase_registry,
                     provider_registry=self.togo_app.provider_registry,
                     runtime_variables=self.runtime_variables,
-                    resume=self.resume,
+                    intent=self._launch_intent,
                     resume_config=self._resume_config,
                     resolve_resume=self.togo_app.resolve_resume,
                 )
-                orchestrator = build_orchestrator(prepared, events)
-            self._orchestrator = orchestrator
-            return orchestrator
-
-        try:
-            outcome = await run_orchestrator(
-                _build,
-                observe=lambda events: subscribe_to_run_events(events, self.togo_app),
-            )
+                outcome = await run_flow(
+                    prepared,
+                    observe=lambda events: subscribe_to_run_events(events, self.togo_app),
+                )
         except asyncio.CancelledError:
             if self.togo_app.bridge_target is self:
                 self.togo_app.execution_status = ExecutionStatus.IDLE
             raise
+        except Exception as launch_error:
+            self.post_message(ExecutionFailed(launch_error))
+            return
         finally:
             if self.togo_app.bridge_target is self:
                 self.togo_app.gateway_login_pending = False
@@ -473,7 +494,7 @@ class ExecutionScreen(TogoScreen):
 
     def on_execution_failed(self, msg: ExecutionFailed) -> None:
         self.togo_app.execution_status = ExecutionStatus.FAILED
-        if isinstance(msg.error, SavedSelectionError):
+        if isinstance(msg.error, (SavedSelectionError, LaunchRefusedError)):
             self._show_error_banner(str(msg.error))
             return
         if isinstance(msg.error, CredentialRefreshError):

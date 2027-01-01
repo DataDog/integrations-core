@@ -694,3 +694,166 @@ async def test_resume_with_inputs_reopens_modal_and_passes_converted_values(tmp_
         assert isinstance(screen, ExecutionScreen)
         assert screen.resume is True
         assert screen.runtime_variables == {"token": "fresh-value", "prd": prd}
+
+
+async def test_launch_on_occupied_target_requires_explicit_replacement_confirmation(tmp_path: Path) -> None:
+    """Clicking Launch on an occupied target opens ReplaceRunModal; cancel keeps state, confirm passes snapshot."""
+    from ddev.cli.meta.ai.launch import LaunchIntent, inspect_run_target
+    from ddev.cli.meta.ai.runs import ai_runs_dir, flow_slug
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+    from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
+    from ddev.cli.meta.ai.tui.screens.launch_modal import LaunchModal
+    from ddev.cli.meta.ai.tui.screens.replace_run_modal import ReplaceRunModal
+
+    flow = _make_flow(n_phases=2)
+    run_dir = ai_runs_dir(tmp_path) / flow_slug(flow)
+    run_dir.mkdir(parents=True)
+    saved = run_dir / "saved.txt"
+    saved.write_text("existing-work", encoding="utf-8")
+    expected_snapshot = inspect_run_target(flow, repo_root=tmp_path)
+
+    ddev_app = SimpleNamespace(
+        config=SimpleNamespace(ai=SimpleNamespace(anthropic_api_key=None, flow_dirs=[])),
+        repo=SimpleNamespace(path=str(tmp_path)),
+    )
+    app = TogoApp(
+        engine=StaticConfigurationEngine([flow]),
+        phase_registry=PhaseRegistry(),
+        provider_registry=AgentProviderRegistry(),
+        ddev_app=ddev_app,
+    )
+
+    async with app.run_test(size=(120, 50)) as pilot:
+        await pilot.pause()
+        await pilot.app.push_screen(FlowScreen(flow))
+        await pilot.pause()
+
+        # 1. Cancel keeps existing state and returns to FlowScreen without opening LaunchModal.
+        await pilot.click("#launch-btn")
+        await pilot.pause()
+        assert isinstance(pilot.app.screen, ReplaceRunModal)
+        await pilot.click("#btn-keep-existing")
+        await pilot.pause()
+        assert isinstance(pilot.app.screen, FlowScreen)
+        assert saved.read_text(encoding="utf-8") == "existing-work"
+
+        # 2. Confirming opens LaunchModal and binds ExecutionScreen to the reviewed snapshot.
+        await pilot.click("#launch-btn")
+        await pilot.pause()
+        assert isinstance(pilot.app.screen, ReplaceRunModal)
+        await pilot.click("#btn-replace-run")
+        await pilot.pause()
+        assert isinstance(pilot.app.screen, LaunchModal)
+        _provide_prd(pilot.app.screen, tmp_path)
+        await pilot.click("#btn-launch")
+        await pilot.pause()
+
+        screen = pilot.app.screen
+        assert isinstance(screen, ExecutionScreen)
+        assert screen._launch_intent == LaunchIntent.replace(expected_snapshot)
+
+
+async def test_launch_with_unreadable_artifact_notifies_without_crashing_tui(tmp_path: Path, monkeypatch) -> None:
+    """An I/O failure while inspecting an occupied target produces a controlled TUI error notice, not a crash."""
+    from ddev.cli.meta.ai.runs import ai_runs_dir, flow_slug
+    from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
+
+    flow = _make_flow(n_phases=2)
+    run_dir = ai_runs_dir(tmp_path) / flow_slug(flow)
+    run_dir.mkdir(parents=True)
+    artifact = run_dir / "unreadable.bin"
+    artifact.write_text("data", encoding="utf-8")
+
+    original_open = Path.open
+
+    def deny_open(self: Path, *args: object, **kwargs: object) -> object:
+        if self == artifact:
+            raise PermissionError(f"Permission denied: {self}")
+        return original_open(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "open", deny_open)
+
+    ddev_app = SimpleNamespace(
+        config=SimpleNamespace(ai=SimpleNamespace(anthropic_api_key=None, flow_dirs=[])),
+        repo=SimpleNamespace(path=str(tmp_path)),
+    )
+    app = TogoApp(
+        engine=StaticConfigurationEngine([flow]),
+        phase_registry=PhaseRegistry(),
+        provider_registry=AgentProviderRegistry(),
+        ddev_app=ddev_app,
+    )
+
+    async with app.run_test(size=(120, 50), notifications=True) as pilot:
+        await pilot.pause()
+        await pilot.app.push_screen(FlowScreen(flow))
+        await pilot.pause()
+        await pilot.click("#launch-btn")
+        await pilot.pause()
+
+        assert isinstance(pilot.app.screen, FlowScreen)
+        toast = str(pilot.app.screen.query_one("Toast").render())
+        assert "Cannot safely inspect run directory" in toast
+
+
+async def test_flow_screen_launch_scan_stays_off_event_loop_and_ignores_stale_screen(tmp_path: Path, monkeypatch):
+    """FlowScreen runs target inspection off-loop and never pushes a modal after the user leaves the screen."""
+    import asyncio
+    import threading
+
+    from ddev.cli.meta.ai import launch as launch_module
+    from ddev.cli.meta.ai.runs import ai_runs_dir, flow_slug
+    from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
+    from ddev.cli.meta.ai.tui.screens.main import MainScreen
+
+    flow = _make_flow(n_phases=2)
+    run_dir = ai_runs_dir(tmp_path) / flow_slug(flow)
+    run_dir.mkdir(parents=True)
+    (run_dir / "saved.txt").write_text("existing-work", encoding="utf-8")
+
+    scan_entered = threading.Event()
+    release_scan = threading.Event()
+    scan_finished = threading.Event()
+    original_inspect = launch_module.inspect_run_target
+
+    def slow_inspect(*args: object, **kwargs: object) -> object:
+        try:
+            scan_entered.set()
+            assert release_scan.wait(timeout=5)
+            return original_inspect(*args, **kwargs)  # type: ignore[arg-type]
+        finally:
+            scan_finished.set()
+
+    monkeypatch.setattr(launch_module, "inspect_run_target", slow_inspect)
+
+    ddev_app = SimpleNamespace(
+        config=SimpleNamespace(ai=SimpleNamespace(anthropic_api_key=None, flow_dirs=[])),
+        repo=SimpleNamespace(path=str(tmp_path)),
+    )
+    app = TogoApp(
+        engine=StaticConfigurationEngine([flow]),
+        phase_registry=PhaseRegistry(),
+        provider_registry=AgentProviderRegistry(),
+        ddev_app=ddev_app,
+    )
+
+    try:
+        async with app.run_test(size=(120, 50)) as pilot:
+            await pilot.pause()
+            await pilot.app.push_screen(FlowScreen(flow))
+            await pilot.pause()
+            await pilot.click("#launch-btn")
+            assert await asyncio.to_thread(scan_entered.wait, 5) is True
+
+            # Event loop remains responsive while the scan is still running off-loop.
+            await pilot.click("#back")
+            await pilot.pause()
+            assert isinstance(pilot.app.screen, MainScreen)
+            assert not scan_finished.is_set()
+
+            release_scan.set()
+            assert await asyncio.to_thread(scan_finished.wait, 5) is True
+            await pilot.pause()
+            assert isinstance(pilot.app.screen, MainScreen)
+    finally:
+        release_scan.set()

@@ -131,6 +131,7 @@ benchmark_*.svg
 .ddev.toml
 
 ## Togo run artifacts (ddev meta ai)
+.ddev/togo.lock
 .ddev/togo-executions/
 
 ## Size metrics
