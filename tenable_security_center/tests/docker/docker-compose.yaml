@@ -1,0 +1,5 @@
+services:
+  tenable-sc:
+    build: .
+    ports:
+      - "${PORT}:8443"
