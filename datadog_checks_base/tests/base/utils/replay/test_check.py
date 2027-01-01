@@ -8,6 +8,7 @@ import pytest
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.constants import ServiceCheck
+from datadog_checks.base.utils.models.validation.security import validate_require_trusted_provider
 
 
 class ReplayCheck(AgentCheck):
@@ -124,3 +125,54 @@ def test_replay_reports_child_error():
 
     assert error['message'] == 'Failure in the isolated process'
     assert 'in check' in error['traceback']
+
+
+class ProviderCheck(AgentCheck):
+    __NAMESPACE__ = 'replay'
+
+    def check(self, _):
+        self.gauge('provider', 0, tags=['provider:{}'.format(self.provider)])
+
+
+def test_isolated_process_sees_the_config_provider(dd_run_check, aggregator):
+    """Trusted-provider validation in the isolated process judges the provider the Agent assigned."""
+    check = ProviderCheck('replay', {}, [{'process_isolation': True}])
+    check.check_id = 'test:123'
+    check.provider = 'file'
+
+    dd_run_check(check)
+
+    aggregator.assert_metric('replay.provider', tags=['provider:file'], count=1)
+
+
+class CommandFieldCheck(AgentCheck):
+    __NAMESPACE__ = 'replay'
+
+    def check(self, _):
+        allowed = validate_require_trusted_provider('varnishstat', '/usr/sbin/varnishstat', self.security_config)
+        self.gauge('command_field', 0, tags=['allowed:{}'.format(str(allowed).lower())])
+
+
+@pytest.mark.parametrize(
+    'provider, allowed',
+    [pytest.param('file', True, id='trusted provider'), pytest.param('kubernetes', False, id='untrusted provider')],
+)
+def test_isolated_process_judges_command_fields_by_the_assigned_provider(
+    dd_run_check, aggregator, datadog_agent, monkeypatch, provider, allowed
+):
+    """With the Agent's defaults, a command field from trusted configuration must load in the isolated process."""
+    agent_defaults = {
+        'integration_ignore_untrusted_file_params': False,
+        'integration_trusted_providers': ['file', 'remote-config'],
+        'integration_file_paths_allowlist': [],
+        'integration_security_excluded_checks': [],
+    }
+    for key, value in agent_defaults.items():
+        monkeypatch.setitem(datadog_agent._config, key, value)
+    check = CommandFieldCheck('replay', {}, [{'process_isolation': True}])
+    check.check_id = 'test:123'
+    check.provider = provider
+
+    dd_run_check(check)
+
+    aggregator.assert_metric('replay.command_field', tags=['allowed:{}'.format(str(allowed).lower())], count=1)

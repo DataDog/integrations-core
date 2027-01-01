@@ -1,0 +1,1 @@
+Document that the command option rule for untrusted configuration providers applies whether or not `integration_ignore_untrusted_file_params` is enabled.

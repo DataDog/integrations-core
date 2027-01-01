@@ -1,0 +1,1 @@
+Pass the config provider to checks that run with `process_isolation`, so trusted-provider validation in the isolated process judges the provider the Agent assigned.

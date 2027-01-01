@@ -23,7 +23,8 @@ from .config_models import ConfigMixin
 
 
 def untrusted_security_config(**kwargs: Any) -> SecurityConfig:
-    return SecurityConfig(check_name='test', provider='kubernetes', ignore_untrusted_file_params=True, **kwargs)
+    kwargs.setdefault('ignore_untrusted_file_params', True)
+    return SecurityConfig(check_name='test', provider='kubernetes', **kwargs)
 
 
 def test_check_secure_field_paths_blocks_nested_field_from_untrusted_provider():
@@ -77,11 +78,16 @@ def test_list_and_null_values_follow_the_same_rule_nested_and_top_level(value, a
         pytest.param('   ', id='blank'),
     ],
 )
-def test_command_line_field_blocked_from_untrusted_provider(value):
-    """An untrusted provider may only name an allowlisted program, so no argument reaches what the check executes."""
-    assert not validate_require_trusted_provider(
-        'varnishstat', value, untrusted_security_config(file_paths_allowlist=['/usr/bin'])
+@pytest.mark.parametrize('enforced', [pytest.param(True, id='setting on'), pytest.param(False, id='setting off')])
+def test_command_line_field_blocked_from_untrusted_provider(value, enforced):
+    """An untrusted provider may only name an allowlisted program, so no argument reaches what the check executes.
+
+    The check executes the value, so the rule holds even when `integration_ignore_untrusted_file_params` is off.
+    """
+    security_config = untrusted_security_config(
+        file_paths_allowlist=['/usr/bin'], ignore_untrusted_file_params=enforced
     )
+    assert not validate_require_trusted_provider('varnishstat', value, security_config)
 
 
 def test_command_line_field_bare_program_blocked_from_allowlisted_working_directory(tmp_path, monkeypatch):
@@ -103,10 +109,13 @@ def test_command_line_field_refusal_states_the_rule():
         )
 
 
-def test_command_line_field_allowlisted_program_allowed_from_untrusted_provider(tmp_path):
+@pytest.mark.parametrize('enforced', [pytest.param(True, id='setting on'), pytest.param(False, id='setting off')])
+def test_command_line_field_allowlisted_program_allowed_from_untrusted_provider(tmp_path, enforced):
     # A platform-native absolute path: on Windows, `/usr/bin/...` has no drive and is not absolute.
     program = str(tmp_path / 'varnishstat')
-    security_config = untrusted_security_config(file_paths_allowlist=[str(tmp_path)])
+    security_config = untrusted_security_config(
+        file_paths_allowlist=[str(tmp_path)], ignore_untrusted_file_params=enforced
+    )
     assert validate_require_trusted_provider('varnishstat', f' {program} ', security_config)
 
 
@@ -114,12 +123,17 @@ def test_command_line_field_allowlisted_program_allowed_from_untrusted_provider(
     'security_config',
     [
         pytest.param(
-            SecurityConfig(check_name='test', provider='file', ignore_untrusted_file_params=True), id='trusted provider'
+            SecurityConfig(check_name='test', provider='file', ignore_untrusted_file_params=True),
+            id='trusted provider, setting on',
         ),
-        pytest.param(SecurityConfig(check_name='test', provider='kubernetes'), id='enforcement off'),
+        pytest.param(SecurityConfig(check_name='test', provider='file'), id='trusted provider, setting off'),
+        pytest.param(
+            SecurityConfig(check_name='test', provider='kubernetes', excluded_checks=['test']),
+            id='excluded check, setting off',
+        ),
     ],
 )
-def test_command_line_field_arguments_allowed_when_not_enforced(security_config):
+def test_command_line_field_arguments_allowed_from_trusted_provider_or_excluded_check(security_config):
     """Documented setups that pass arguments, such as `docker exec`, keep working from trusted configuration."""
     assert validate_require_trusted_provider(
         'varnishstat', '/usr/bin/docker exec container varnishstat', security_config

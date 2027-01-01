@@ -89,6 +89,7 @@ def run_check(check_class):
         [json.decode(os.environ[EnvVars.INSTANCE])],
     )
     check.check_id = os.environ[EnvVars.CHECK_ID]
+    check.provider = os.environ.get(EnvVars.PROVIDER, '')
 
     result = check.run()
     if result:

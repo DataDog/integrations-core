@@ -11,9 +11,8 @@ init_config:
     ## and `DSCINSTALLDIR`), but sets them as variables only for the user doing the nodetool installation.
     ## You should set those environment variables as system-wide variables.
     ##
-    ## When `integration_ignore_untrusted_file_params` is enabled, a value from an untrusted configuration
-    ## provider, such as an Autodiscovery template, must be a single absolute path to an allowlisted
-    ## program, without arguments.
+    ## A value from an untrusted configuration provider, such as an Autodiscovery template, must be
+    ## a single absolute path to an allowlisted program, without arguments.
     #
     # nodetool: /usr/bin/nodetool
 
@@ -74,9 +73,8 @@ instances:
     ##
     ## This overrides `nodetool` defined in `init_config`.
     ##
-    ## When `integration_ignore_untrusted_file_params` is enabled, a value from an untrusted configuration
-    ## provider, such as an Autodiscovery template, must be a single absolute path to an allowlisted
-    ## program, without arguments.
+    ## A value from an untrusted configuration provider, such as an Autodiscovery template, must be
+    ## a single absolute path to an allowlisted program, without arguments.
     #
     # nodetool: <NODETOOL>
 
