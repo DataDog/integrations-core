@@ -1,0 +1,45 @@
+{
+  "id": "22222222-2222-4222-8222-222222222203",
+  "macAddress": "02:00:00:00:00:03",
+  "ipAddress": "192.0.2.3",
+  "name": "Office AP Pro",
+  "model": "U7 Pro XG",
+  "supported": true,
+  "state": "ONLINE",
+  "firmwareVersion": "8.8.14",
+  "firmwareUpdatable": false,
+  "adoptedAt": "2026-10-04T21:11:14Z",
+  "provisionedAt": "2026-11-30T00:40:42Z",
+  "configurationId": "cccccccccccccccc",
+  "uplink": {
+    "deviceId": "22222222-2222-4222-8222-222222222202"
+  },
+  "features": {
+    "accessPoint": {}
+  },
+  "interfaces": {
+    "radios": [
+      {
+        "wlanStandard": "802.11be",
+        "frequencyGHz": 2.4,
+        "txPowerMode": "AUTO",
+        "channelWidthMHz": 20,
+        "channel": 11
+      },
+      {
+        "wlanStandard": "802.11be",
+        "frequencyGHz": 5,
+        "txPowerMode": "AUTO",
+        "channelWidthMHz": 80,
+        "channel": 149
+      },
+      {
+        "wlanStandard": "802.11be",
+        "frequencyGHz": 6,
+        "txPowerMode": "AUTO",
+        "channelWidthMHz": 160,
+        "channel": 37
+      }
+    ]
+  }
+}

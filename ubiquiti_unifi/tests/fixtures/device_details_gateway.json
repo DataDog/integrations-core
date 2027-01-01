@@ -1,0 +1,37 @@
+{
+  "id": "22222222-2222-4222-8222-222222222201",
+  "macAddress": "02:00:00:00:00:01",
+  "ipAddress": "192.0.2.1",
+  "name": "Lab Gateway Pro",
+  "model": "UDM Pro",
+  "supported": true,
+  "state": "ONLINE",
+  "firmwareVersion": "6.0.19",
+  "firmwareUpdatable": false,
+  "adoptedAt": "2026-06-20T07:10:06Z",
+  "provisionedAt": "2026-12-06T05:49:15Z",
+  "configurationId": "aaaaaaaaaaaaaaaa",
+  "features": {
+    "switching": {
+      "lags": []
+    }
+  },
+  "interfaces": {
+    "ports": [
+      {
+        "idx": 9,
+        "state": "UP",
+        "connector": "RJ45",
+        "maxSpeedMbps": 1000,
+        "speedMbps": 1000
+      },
+      {
+        "idx": 11,
+        "state": "UP",
+        "connector": "SFPPLUS",
+        "maxSpeedMbps": 10000,
+        "speedMbps": 1000
+      }
+    ]
+  }
+}

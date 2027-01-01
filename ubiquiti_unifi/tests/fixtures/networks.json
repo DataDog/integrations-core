@@ -1,0 +1,32 @@
+{
+  "offset": 0,
+  "limit": 2,
+  "count": 2,
+  "totalCount": 2,
+  "data": [
+    {
+      "id": "55555555-5555-4555-8555-555555555501",
+      "name": "Default",
+      "enabled": true,
+      "default": true,
+      "management": "GATEWAY",
+      "vlanId": 1,
+      "metadata": {
+        "origin": "SYSTEM_DEFINED",
+        "configurable": true
+      }
+    },
+    {
+      "id": "55555555-5555-4555-8555-555555555502",
+      "name": "IoT",
+      "enabled": true,
+      "default": false,
+      "management": "GATEWAY",
+      "vlanId": 20,
+      "metadata": {
+        "origin": "USER_DEFINED",
+        "configurable": true
+      }
+    }
+  ]
+}

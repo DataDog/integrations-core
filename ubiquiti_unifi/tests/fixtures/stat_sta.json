@@ -1,0 +1,52 @@
+{
+  "meta": {
+    "rc": "ok"
+  },
+  "data": [
+    {
+      "mac": "02:00:00:00:01:01",
+      "is_wired": true,
+      "sw_port": 5,
+      "network": "LAN",
+      "satisfaction": 100,
+      "wired-rx_bytes": 5000000,
+      "wired-tx_bytes": 12000000,
+      "wired-rx_bytes-r": 12500,
+      "wired-tx_bytes-r": 25000
+    },
+    {
+      "mac": "02:00:00:00:01:02",
+      "is_wired": false,
+      "essid": "Guest-WiFi",
+      "network": "Guest",
+      "radio": "na",
+      "signal": -56,
+      "rssi": 40,
+      "tx_rate": 866700,
+      "rx_rate": 780000,
+      "satisfaction": 98,
+      "rx_bytes": 2400000,
+      "tx_bytes": 8800000,
+      "rx_bytes-r": 4000,
+      "tx_bytes-r": 16000,
+      "roam_count": 3
+    },
+    {
+      "mac": "02:00:00:00:01:03",
+      "is_wired": false,
+      "essid": "Corp-WiFi",
+      "network": "LAN",
+      "radio": "6e",
+      "signal": -62,
+      "rssi": 34,
+      "tx_rate": 1200000,
+      "rx_rate": 960000,
+      "satisfaction": -1,
+      "rx_bytes": 1100000,
+      "tx_bytes": 3300000,
+      "rx_bytes-r": 1000,
+      "tx_bytes-r": 2000,
+      "roam_count": 1
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "offset": 0,
+  "limit": 25,
+  "count": 1,
+  "totalCount": 1,
+  "data": [
+    {
+      "id": "44444444-4444-4444-8444-444444444401",
+      "name": "Branch-Office-IPsec",
+      "type": "IPSEC",
+      "metadata": {
+        "origin": "USER_DEFINED"
+      }
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "id": "22222222-2222-4222-8222-222222222202",
+  "macAddress": "02:00:00:00:00:02",
+  "ipAddress": "192.0.2.2",
+  "name": "Core Switch 24 PoE",
+  "model": "USW-24-PoE",
+  "supported": true,
+  "state": "ONLINE",
+  "firmwareVersion": "7.6.11",
+  "firmwareUpdatable": true,
+  "adoptedAt": "2026-06-20T07:15:00Z",
+  "provisionedAt": "2026-12-06T05:50:00Z",
+  "configurationId": "bbbbbbbbbbbbbbbb",
+  "uplink": {
+    "deviceId": "22222222-2222-4222-8222-222222222201"
+  },
+  "features": {
+    "switching": {
+      "lags": []
+    }
+  },
+  "interfaces": {
+    "ports": [
+      {
+        "idx": 1,
+        "state": "DOWN",
+        "connector": "RJ45",
+        "maxSpeedMbps": 1000,
+        "poe": {
+          "standard": "802.3at",
+          "type": 2,
+          "enabled": true,
+          "state": "DOWN"
+        }
+      },
+      {
+        "idx": 11,
+        "state": "UP",
+        "connector": "RJ45",
+        "maxSpeedMbps": 1000,
+        "speedMbps": 1000,
+        "poe": {
+          "standard": "802.3at",
+          "type": 2,
+          "enabled": true,
+          "state": "UP"
+        }
+      },
+      {
+        "idx": 17,
+        "state": "UP",
+        "connector": "RJ45",
+        "maxSpeedMbps": 1000,
+        "speedMbps": 1000
+      }
+    ]
+  }
+}
