@@ -485,24 +485,19 @@ class RelationsManager(object):
             if isinstance(element, dict):
                 if not (element.get(RELATION_NAME) or element.get(RELATION_REGEX)):
                     raise ConfigurationError(
-                        "Parameter '%s' or '%s' is required for relation element %s",
-                        RELATION_NAME,
-                        RELATION_REGEX,
-                        element,
+                        f"Parameter '{RELATION_NAME}' or '{RELATION_REGEX}' is required for relation element {element}"
                     )
                 if element.get(RELATION_NAME) and element.get(RELATION_REGEX):
                     raise ConfigurationError(
-                        "Expecting only of parameters '%s', '%s' for relation element %s",
-                        RELATION_NAME,
-                        RELATION_REGEX,
-                        element,
+                        f"Expecting only one of parameters '{RELATION_NAME}', '{RELATION_REGEX}' "
+                        f"for relation element {element}"
                     )
                 if element.get(SCHEMAS) and not isinstance(element.get(SCHEMAS), (list, tuple)):
-                    raise ConfigurationError("Expected '%s' to be a list or tuple for %s", SCHEMAS, element)
+                    raise ConfigurationError(f"Expected '{SCHEMAS}' to be a list or tuple for {element}")
                 if element.get(RELKIND) and not isinstance(element.get(RELKIND), (list, tuple)):
-                    raise ConfigurationError("Expected '%s' to be a list or tuple for %s", RELKIND, element)
+                    raise ConfigurationError(f"Expected '{RELKIND}' to be a list or tuple for {element}")
             elif not isinstance(element, str):
-                raise ConfigurationError('Unhandled relations config type: %s', element)
+                raise ConfigurationError(f'Unhandled relations config type: {element}')
 
     @staticmethod
     def _build_relations_config(yamlconfig: list[str | Relations]) -> List[Dict[str, Any]]:

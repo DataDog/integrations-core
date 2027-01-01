@@ -458,19 +458,37 @@ def test_rds_auto_detected_cloud_metadata(
     assert expected_rds_tag in config.tags
 
 
-def test_relations_validation_fails_if_no_relname_or_regex():
-    with pytest.raises(ConfigurationError):
-        RelationsManager.validate_relations_config([{"relkind": ["i"]}])
-
-
-def test_relations_validation_fails_if_schemas_is_wrong_type():
-    with pytest.raises(ConfigurationError):
-        RelationsManager.validate_relations_config([{"relation_name": "person", "schemas": "foo"}])
-
-
-def test_relations_validation_fails_if_relkind_is_wrong_type():
-    with pytest.raises(ConfigurationError):
-        RelationsManager.validate_relations_config([{"relation_name": "person", "relkind": "foo"}])
+@pytest.mark.parametrize(
+    'element, message',
+    [
+        pytest.param(
+            {"relkind": ["i"]},
+            "Parameter 'relation_name' or 'relation_regex' is required for relation element {'relkind': ['i']}",
+            id="no name or regex",
+        ),
+        pytest.param(
+            {"relation_name": "person", "relation_regex": "per.*"},
+            "Expecting only one of parameters 'relation_name', 'relation_regex' for relation element "
+            "{'relation_name': 'person', 'relation_regex': 'per.*'}",
+            id="name and regex",
+        ),
+        pytest.param(
+            {"relation_name": "person", "schemas": "foo"},
+            "Expected 'schemas' to be a list or tuple for {'relation_name': 'person', 'schemas': 'foo'}",
+            id="schemas type",
+        ),
+        pytest.param(
+            {"relation_name": "person", "relkind": "foo"},
+            "Expected 'relkind' to be a list or tuple for {'relation_name': 'person', 'relkind': 'foo'}",
+            id="relkind type",
+        ),
+        pytest.param(5, "Unhandled relations config type: 5", id="unhandled type"),
+    ],
+)
+def test_relations_validation_error_message(element, message):
+    with pytest.raises(ConfigurationError) as e:
+        RelationsManager.validate_relations_config([element])
+    assert str(e.value) == message
 
 
 def test_autodiscovery_dbname_defaults_to_global_view_db(mock_check):
