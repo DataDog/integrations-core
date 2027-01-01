@@ -90,6 +90,13 @@ def build_openapi_document(section: dict, model_id: str, schema_name: str, error
         if type_data and type_data.get('require_trusted_provider', False):
             model_info.require_trusted_providers.append(normalized_option_name)
 
+        # Collect secure fields nested inside object-typed options as dotted paths, then
+        # strip the marker so it does not leak into the OpenAPI document.
+        if isinstance(type_data, dict) and type_data.get('type') == 'object':
+            for nested_property in type_data.get('properties', []):
+                if isinstance(nested_property, dict) and nested_property.pop('require_trusted_provider', False):
+                    model_info.require_trusted_provider_paths.append(f"{option_name}.{nested_property['name']}")
+
         if section_option['required']:
             required_options.append(option_name)
         else:
@@ -133,8 +140,9 @@ def _build_type_data(section_option: dict) -> dict:
         for nested_option in section_option['options']:
             nested_type_data = nested_option['value']
 
-            # Remove fields that aren't part of the OpenAPI specification
-            for extra_field in set(nested_type_data) - ALLOWED_TYPE_FIELDS:
+            # Preserve `require_trusted_provider` so nested secure paths can be collected by the
+            # caller; it is stripped there. Other non-OpenAPI fields are removed here.
+            for extra_field in set(nested_type_data) - ALLOWED_TYPE_FIELDS - {'require_trusted_provider'}:
                 nested_type_data.pop(extra_field, None)
 
             nested_properties.append({'name': nested_option['name'], **nested_type_data})

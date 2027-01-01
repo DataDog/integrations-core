@@ -34,6 +34,11 @@ SECURE_FIELD_NAMES = frozenset(
 )
 
 
+SECURE_FIELD_PATHS = frozenset(
+    ['sasl_oauth_token_provider.tls_ca_cert', 'schema_registry_oauth_token_provider.tls_ca_cert']
+)
+
+
 class CreateTopic(BaseModel):
     model_config = ConfigDict(
         arbitrary_types_allowed=True,
@@ -314,6 +319,11 @@ class InstanceConfig(BaseModel):
     tls_verify: Optional[bool] = None
     update_consumer_group_offsets: Optional[UpdateConsumerGroupOffsets] = None
     update_topic_config: Optional[UpdateTopicConfig] = None
+
+    @model_validator(mode='before')
+    def _validate_secure_field_paths(cls, values, info):
+        validation.security.check_secure_field_paths(values, SECURE_FIELD_PATHS, info.context.get('security_config'))
+        return values
 
     @model_validator(mode='before')
     def _initial_validation(cls, values):

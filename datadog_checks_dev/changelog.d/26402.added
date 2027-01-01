@@ -1,0 +1,1 @@
+Generate validation of `require_trusted_provider` options nested inside object options in config models.

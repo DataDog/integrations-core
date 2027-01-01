@@ -21,10 +21,11 @@ try:
 except ImportError:
     HanaConnection = None
 
-from datadog_checks.base import AgentCheck, is_affirmative
+from datadog_checks.base import AgentCheck, ConfigurationError, is_affirmative
 from datadog_checks.base.utils.common import total_time_to_temporal_percent
 from datadog_checks.base.utils.constants import MICROSECOND
 from datadog_checks.base.utils.containers import iter_unique
+from datadog_checks.base.utils.models.validation.security import check_field_trusted_provider
 
 from . import queries
 from .config_models.instance import CollectSchemas, DataObservability
@@ -33,6 +34,9 @@ from .diagnose import run_diagnostics
 from .exceptions import OperationalError, QueryExecutionError
 from .schemas import HanaSchemaCollectionJob
 from .utils import compute_percent, positive
+
+# Lowercased hdbcli connection properties that name a TLS key or trust store file.
+TLS_STORE_PROPERTIES = frozenset(['sslkeystore', 'ssltruststore'])
 
 
 class SapHanaCheck(AgentCheck):
@@ -739,6 +743,13 @@ class SapHanaCheck(AgentCheck):
         if password:
             self.register_secret(password)
 
+    def _check_trusted_file_path(self, field_name, value):
+        """Reject a file path from an untrusted provider unless it is allowlisted."""
+        try:
+            check_field_trusted_provider(field_name, value, self.security_config)
+        except ValueError as e:
+            raise ConfigurationError(str(e)) from None
+
     def _get_connection_properties(self):
         """Build hdbcli connection kwargs from instance config, including TLS.
 
@@ -748,6 +759,15 @@ class SapHanaCheck(AgentCheck):
         """
         # https://help.sap.com/viewer/f1b440ded6144a54ada97ff95dac7adf/2.10/en-US/ee592e89dcce4480a99571a4ae7a702f.html
         props = self.instance.get('connection_properties', {}).copy()
+        # sslKeyStore/sslTrustStore name files, like the already-checked tls_cert/tls_ca_cert, so validate the
+        # user-supplied ones too. Keys are matched in any case so another spelling cannot skip the check.
+        for key, value in props.items():
+            if not isinstance(key, str) or key.lower() not in TLS_STORE_PROPERTIES or value is None:
+                continue
+            # The driver also accepts the PEM content itself; no file is read then, so there is no path to validate.
+            if isinstance(value, str) and value.lstrip().startswith('-----BEGIN'):
+                continue
+            self._check_trusted_file_path('connection_properties.{}'.format(key), value)
         props.setdefault('address', self._server)
         props.setdefault('port', self._port)
         props.setdefault('user', self._username)

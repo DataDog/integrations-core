@@ -24,6 +24,9 @@ from . import defaults, deprecations, validators
 SECURE_FIELD_NAMES = frozenset(['defaults_file', 'sock'])
 
 
+SECURE_FIELD_PATHS = frozenset(['ssl.ca', 'ssl.cert', 'ssl.key'])
+
+
 class ManagedAuthentication(BaseModel):
     model_config = ConfigDict(
         arbitrary_types_allowed=True,
@@ -344,6 +347,11 @@ class InstanceConfig(BaseModel):
     def _handle_deprecations(cls, values, info):
         fields = info.context['configured_fields']
         validation.utils.handle_deprecations('instances', deprecations.instance(), fields, info.context)
+        return values
+
+    @model_validator(mode='before')
+    def _validate_secure_field_paths(cls, values, info):
+        validation.security.check_secure_field_paths(values, SECURE_FIELD_PATHS, info.context.get('security_config'))
         return values
 
     @model_validator(mode='before')

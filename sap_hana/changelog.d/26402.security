@@ -1,0 +1,1 @@
+Validate `sslKeyStore` and `sslTrustStore` in `connection_properties` against integration security settings.
