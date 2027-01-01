@@ -1,0 +1,1 @@
+Fix intermittently missing ibm_ace metrics by de-duplicating snapshots across runs and draining queued messages. Fix `persist_connections: true` failing with `MQRC_HCONN_ERROR` (2018) by using a thread-independent MQ connection handle, and reconnect after connection errors instead of reporting OK.

@@ -14,7 +14,7 @@ mypy-files = [
 python = ["3.13"]
 
 [envs.default]
-features = ["db", "deps", "http", "json", "kube"]
+features = ["db", "deps", "http", "json"]
 dependencies = [
   "datadog_checks_tests_helper @ {root:uri}/../datadog_checks_tests_helper",
   "hypothesis==6.170.0",

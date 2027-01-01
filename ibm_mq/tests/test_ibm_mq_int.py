@@ -1,19 +1,29 @@
 # (C) Datadog, Inc. 2018-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+from __future__ import annotations
+
 import datetime as dt
 import logging
 import os
+import struct
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 import mock
 import pytest
 
 from datadog_checks.base import AgentCheck
+from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.base.utils.time import ensure_aware_datetime
 from datadog_checks.dev.utils import get_metadata_metrics
 
 from . import common
 from .common import QUEUE_METRICS, assert_all_metrics, skip_windows_ci
+
+if TYPE_CHECKING:
+    from datadog_checks.ibm_mq import IbmMqCheck
 
 pytestmark = [skip_windows_ci, pytest.mark.usefixtures("dd_environment"), pytest.mark.integration]
 
@@ -421,6 +431,87 @@ def test_stats_metrics(aggregator, get_check, instance, dd_run_check):
 
     assert_all_metrics(aggregator)
     aggregator.assert_metrics_using_metadata(get_metadata_metrics())
+
+
+def test_stats_metrics_converts_big_endian_records(
+    aggregator: AggregatorStub,
+    get_check: Callable[[dict[str, Any]], IbmMqCheck],
+    instance: dict[str, Any],
+):
+    from pymqi import CMQC, CMQCFC, MD, Queue, connect
+
+    from datadog_checks.ibm_mq.collectors.stats_collector import STATISTICS_QUEUE_NAME
+
+    def pack_string(parameter: int, value: bytes) -> bytes:
+        padded_length = (len(value) + 3) // 4 * 4
+        return struct.pack(
+            f'>5i{padded_length}s',
+            CMQCFC.MQCFT_STRING,
+            CMQCFC.MQCFST_STRUC_LENGTH_FIXED + padded_length,
+            parameter,
+            1208,
+            len(value),
+            value,
+        )
+
+    instance['convert_endianness'] = True
+    check = get_check(instance)
+    start = dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=1)
+    # Match the PCF header and MQMD encoding of an AIX statistics message.
+    header = struct.pack(
+        '>9i',
+        CMQCFC.MQCFT_STATISTICS,
+        CMQCFC.MQCFH_STRUC_LENGTH,
+        CMQCFC.MQCFH_VERSION_3,
+        CMQCFC.MQCMD_STATISTICS_Q,
+        1,
+        CMQCFC.MQCFC_LAST,
+        CMQC.MQCC_OK,
+        CMQC.MQRC_NONE,
+        3,
+    )
+    group = struct.pack('>4i', CMQCFC.MQCFT_GROUP, CMQCFC.MQCFGR_STRUC_LENGTH, CMQCFC.MQGACF_Q_STATISTICS_DATA, 4)
+    prefix = b''.join(
+        (
+            header,
+            pack_string(CMQCFC.MQCAMO_START_DATE, start.strftime('%Y-%m-%d').encode()),
+            pack_string(CMQCFC.MQCAMO_START_TIME, start.strftime('%H.%M.%S').encode()),
+            group,
+        )
+    )
+    queue_prefix = f'TEST.STATS.{uuid4().hex[:8].upper()}'
+    records = ((f'{queue_prefix}.Q1', 13), (f'{queue_prefix}.Q2', 27))
+    qmgr = connect(
+        common.QUEUE_MANAGER, common.CHANNEL, f'{common.HOST}({common.PORT})', common.USERNAME, common.PASSWORD
+    )
+    try:
+        queue = Queue(qmgr, STATISTICS_QUEUE_NAME, CMQC.MQOO_OUTPUT)
+        try:
+            for name, depth in records:
+                message = prefix + pack_string(CMQC.MQCA_Q_NAME, name.encode())
+                for parameter, value in (
+                    (CMQC.MQIA_Q_TYPE, CMQC.MQQT_LOCAL),
+                    (CMQC.MQIA_DEFINITION_TYPE, CMQC.MQQDT_PREDEFINED),
+                    (CMQCFC.MQIAMO_Q_MAX_DEPTH, depth),
+                ):
+                    message += struct.pack('>4i', CMQCFC.MQCFT_INTEGER, CMQCFC.MQCFIN_STRUC_LENGTH, parameter, value)
+                queue.put(
+                    message, MD(Format=CMQC.MQFMT_ADMIN, Encoding=CMQC.MQENC_NORMAL, CodedCharSetId=1208, Expiry=300)
+                )
+        finally:
+            queue.close()
+
+        check.stats_collector.collect(qmgr, filtered_queue_names=None)
+    finally:
+        qmgr.disconnect()
+
+    for name, depth in records:
+        depths = [
+            metric.value
+            for metric in aggregator.metrics('ibm_mq.stats.queue.q_max_depth')
+            if f'queue:{name}' in metric.tags
+        ]
+        assert depths == [depth]
 
 
 def test_channel_status_no_duplicates(aggregator, get_check, instance, dd_run_check):

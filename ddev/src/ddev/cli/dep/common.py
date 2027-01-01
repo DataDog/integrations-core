@@ -2,10 +2,10 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import asyncio
+import json
 from collections import defaultdict
 
 import httpx
-import orjson
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.utils import canonicalize_name
@@ -196,7 +196,7 @@ def artifact_compatible_with_python(artifact, major_version):
 async def get_version_data(client, url):
     try:
         response = await client.get(url)
-        data = orjson.loads(response.text)
+        data = json.loads(response.text)
     except Exception as e:
         raise RuntimeError(f'Error processing URL {url}') from e
 

@@ -2,10 +2,12 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import copy
+import json
 from unittest import mock
 
 import pytest
 
+from datadog_checks.base.stubs.http import FakeHTTPResponse
 from datadog_checks.kueue import KueueCheck
 from datadog_checks.kueue.kube_client import KubernetesAPIClient
 
@@ -127,16 +129,10 @@ def kube_config_from_model(kube_config_dict):
 
 def loaded_kube_config(kube_config_dict):
     """Return the kubeconfig the check passes to the Kubernetes client for the configured `kube_config_dict`."""
-    with (
-        mock.patch('datadog_checks.kueue.kube_client.config') as kube_config,
-        mock.patch('datadog_checks.kueue.kube_client.client'),
-    ):
+    with mock.patch('datadog_checks.kueue.kube_client.KubernetesClient') as client:
         KubernetesAPIClient(kube_config_dict=kube_config_from_model(kube_config_dict))
-
-    if not kube_config.new_client_from_config_dict.called:
-        kube_config.load_incluster_config.assert_called_once_with()
-        return None
-    return kube_config.new_client_from_config_dict.call_args.args[0]
+    # Normalize frozen mappings and tuples for comparison with the input YAML shape.
+    return json.loads(json.dumps(client.call_args.kwargs['kubeconfig'], default=dict)) or None
 
 
 def test_supported_fields_reach_the_kubernetes_client():
@@ -156,7 +152,7 @@ def test_in_cluster_config_without_kube_config_dict(kube_config_dict):
     assert loaded_kube_config(kube_config_dict) is None
 
 
-def test_kubernetes_client_uses_the_kube_config_dict():
+def test_kubernetes_client_uses_the_kube_config_dict(fake_http, mocker):
     kubeconfig = {
         'apiVersion': 'v1',
         'kind': 'Config',
@@ -166,43 +162,12 @@ def test_kubernetes_client_uses_the_kube_config_dict():
         'users': [{'name': 'user', 'user': {'token': 'my-token'}}],
     }
 
-    kube_client = KubernetesAPIClient(kube_config_dict=kube_config_from_model(kubeconfig))
-    configuration = kube_client.custom_obj_client.api_client.configuration
+    mocker.patch('datadog_checks.base.utils.kube_client.create_http_client', return_value=fake_http)
+    url = 'http://kubernetes.example.com:8080/apis/kueue.x-k8s.io/v1beta2/workloads'
+    fake_http.register_response('GET', url, FakeHTTPResponse(json_result={'items': []}))
 
-    assert configuration.host == 'http://kubernetes.example.com:8080'
-    assert configuration.api_key['authorization'] == 'Bearer my-token'
-
-
-def test_kubernetes_client_loads_a_kind_kubeconfig():
-    # The shape `kind` and `kubectl` generate, as used by the E2E environment.
-    kubeconfig = {
-        'apiVersion': 'v1',
-        'kind': 'Config',
-        'preferences': {},
-        'current-context': 'kind-kind',
-        'clusters': [
-            {
-                'name': 'kind-kind',
-                'cluster': {'server': 'https://127.0.0.1:6443', 'certificate-authority-data': 'Q0EgZGF0YQ=='},
-            }
-        ],
-        'contexts': [{'name': 'kind-kind', 'context': {'cluster': 'kind-kind', 'user': 'kind-kind'}}],
-        'users': [
-            {
-                'name': 'kind-kind',
-                'user': {'client-certificate-data': 'Q0VSVCBkYXRh', 'client-key-data': 'S0VZIGRhdGE='},
-            }
-        ],
-    }
-
-    kube_client = KubernetesAPIClient(kube_config_dict=kube_config_from_model(kubeconfig))
-    configuration = kube_client.custom_obj_client.api_client.configuration
-
-    assert configuration.host == 'https://127.0.0.1:6443'
-    for path, content in [
-        (configuration.ssl_ca_cert, b'CA data'),
-        (configuration.cert_file, b'CERT data'),
-        (configuration.key_file, b'KEY data'),
-    ]:
-        with open(path, 'rb') as f:
-            assert f.read() == content
+    client = KubernetesAPIClient(kube_config_dict=kube_config_from_model(kubeconfig))
+    assert client.list_workloads() == []
+    (request,) = fake_http.requests
+    assert request.options['headers']['Authorization'] == 'Bearer my-token'
+    assert request.options['timeout'] is None

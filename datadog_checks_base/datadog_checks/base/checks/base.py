@@ -506,11 +506,19 @@ class AgentCheck(object):
         return self._http
 
     def create_http_client(
-        self, instance: dict | None = None, *, init_config: dict | None = None, remapper: dict | None = None
+        self,
+        instance: dict | None = None,
+        *,
+        init_config: dict | None = None,
+        remapper: dict | None = None,
+        aia_chasing_max_depth: int | None = None,
     ) -> HTTPClient:
-        """Construct the HTTP client backing self.http, optionally overriding its instance, init_config and remapper."""
+        """Construct a check HTTP client, optionally overriding its configuration.
+
+        See the [HTTP developer guide](https://datadoghq.dev/integrations-core/developer/base/http/) for details.
+        """
         # See Performance Optimizations in this package's README.md.
-        from datadog_checks.base.utils.http import create_http_client
+        from datadog_checks.base.utils.http import DEFAULT_AIA_CHASING_MAX_DEPTH, create_http_client
 
         effective_instance = self.instance if instance is None else instance
 
@@ -520,6 +528,9 @@ class AgentCheck(object):
             self.HTTP_CONFIG_REMAPPER if remapper is None else remapper,
             self.log,
             agnostic=self.AGNOSTIC_HTTP_CLIENT,
+            aia_chasing_max_depth=(
+                DEFAULT_AIA_CHASING_MAX_DEPTH if aia_chasing_max_depth is None else aia_chasing_max_depth
+            ),
             auth_token_validator=self._ensure_auth_token_trusted,
         )
 

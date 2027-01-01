@@ -1,0 +1,1 @@
+Honor `convert_endianness` for cross-endian IBM MQ statistics and omit record contents from TRACE logs.

@@ -1,0 +1,1 @@
+Use the shared Kubernetes API client for leader election instead of the Python Kubernetes SDK.

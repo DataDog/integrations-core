@@ -221,11 +221,11 @@ def get_auth_info(config=None):
 
 
 def get_known_spdx_licenses(app):
-    import orjson
+    import json
 
     url = 'https://raw.githubusercontent.com/spdx/license-list-data/v3.13/json/licenses.json'
     response = app.github.client.get(url, follow_redirects=True)
-    license_list = orjson.loads(response.content)['licenses']
+    license_list = json.loads(response.content)['licenses']
 
     return {data['licenseId'] for data in license_list}
 
@@ -235,10 +235,10 @@ def extract_classifier_value(classifier):
 
 
 def get_data(url, app):
-    import orjson
+    import json
 
     response = app.github.client.get(url, follow_redirects=True)
-    return orjson.loads(response.content)
+    return json.loads(response.content)
 
 
 def scrape_license_data(urls, app):
