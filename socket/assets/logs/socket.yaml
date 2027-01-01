@@ -1,0 +1,4172 @@
+id: socket
+metric_id: socket
+backend_only: false
+facets:
+  - groups:
+      - Event
+    name: Event Name
+    path: evt.name
+    source: log
+  - groups:
+      - Event
+    name: Event Category
+    path: evt.category
+    source: log
+  - groups:
+      - Event
+    name: Event Outcome
+    path: evt.outcome
+    source: log
+  - groups:
+      - User
+    name: User Email
+    path: usr.email
+    source: log
+  - groups:
+      - User
+    name: User ID
+    path: usr.id
+    source: log
+  - groups:
+      - User
+    name: User Name
+    path: usr.name
+    source: log
+  - groups:
+      - Web Access
+    name: Status Code
+    path: http.status_code
+    source: log
+  - groups:
+      - Web Access
+    name: User-Agent
+    path: http.useragent
+    source: log
+  - groups:
+      - Web Access
+    name: Client IP
+    path: network.client.ip
+    source: log
+  - groups:
+      - Geoip
+    name: City Name
+    path: network.client.geoip.city.name
+    source: log
+  - groups:
+      - Geoip
+    name: Continent Code
+    path: network.client.geoip.continent.code
+    source: log
+  - groups:
+      - Geoip
+    name: Continent Name
+    path: network.client.geoip.continent.name
+    source: log
+  - groups:
+      - Geoip
+    name: Country ISO Code
+    path: network.client.geoip.country.iso_code
+    source: log
+  - groups:
+      - Geoip
+    name: Country Name
+    path: network.client.geoip.country.name
+    source: log
+  - groups:
+      - Geoip
+    name: Subdivision ISO Code
+    path: network.client.geoip.subdivision.iso_code
+    source: log
+  - groups:
+      - Geoip
+    name: Subdivision Name
+    path: network.client.geoip.subdivision.name
+    source: log
+  - groups:
+      - Socket
+    name: Alert Type
+    path: data.alert.type
+    source: log
+  - groups:
+      - Socket
+    name: Alert Category
+    path: data.alert.category
+    source: log
+  - groups:
+      - Socket
+    name: Alert Severity
+    path: data.alert.severity
+    source: log
+  - groups:
+      - Socket
+    name: Alert Status
+    path: data.alert.status
+    source: log
+  - groups:
+      - Socket
+    name: Alert ID
+    path: data.alert.id
+    source: log
+  - groups:
+      - Socket
+    name: Alert Key
+    path: data.alert.key
+    source: log
+  - groups:
+      - Socket
+    name: Alert Policy Action
+    path: data.alert.locations.action
+    source: log
+  - groups:
+      - Socket
+    name: Repository
+    path: data.alert.locations.repository.slug
+    source: log
+  - groups:
+      - Socket
+    name: Repository Label
+    path: data.alert.locations.repository.labels
+    source: log
+  - groups:
+      - Socket
+    name: Ecosystem
+    path: data.alert.locations.artifact.type
+    source: log
+  - groups:
+      - Socket
+    name: Package
+    path: data.alert.locations.artifact.name
+    source: log
+  - groups:
+      - Socket
+    name: Direct Dependency
+    path: data.alert.locations.dependency.direct
+    source: log
+    type: boolean
+  - groups:
+      - Socket
+    name: Dev Dependency
+    path: data.alert.locations.dependency.dev
+    source: log
+    type: boolean
+  - groups:
+      - Socket
+    name: CVE
+    path: data.alert.vulnerability.cveId
+    source: log
+  - groups:
+      - Socket
+    name: Known Exploited
+    path: data.alert.vulnerability.isKev
+    source: log
+    type: boolean
+  - facetType: range
+    groups:
+      - Socket
+    name: EPSS Score
+    path: data.alert.vulnerability.epssScore
+    source: log
+    type: double
+  - groups:
+      - Socket
+    name: Material Update
+    path: socket.material
+    source: log
+  - groups:
+      - Socket
+    name: Pull Request Conclusion
+    path: data.scan.conclusion
+    source: log
+  - groups:
+      - Socket
+    name: Pull Request Repository
+    path: data.repository.slug
+    source: log
+  - groups:
+      - Socket
+    name: Pull Request ID
+    path: data.pullRequest.id
+    source: log
+    type: integer
+  - groups:
+      - Socket
+    name: Pull Request Author
+    path: data.pullRequest.author.externalUserName
+    source: log
+  - groups:
+      - Socket
+    name: Pull Request Alert Type
+    path: data.scan.newAlerts.type
+    source: log
+  - groups:
+      - Socket
+    name: Pull Request Flagged Package
+    path: data.scan.newAlerts.dependencyPurl
+    source: log
+  - facetType: range
+    groups:
+      - Socket
+    name: Pull Request New Alert Count
+    path: socket.pr.new_alert_count
+    source: log
+    type: integer
+  - groups:
+      - Socket
+    name: Pull Request Malware
+    path: socket.pr.malware_purl
+    source: log
+  - groups:
+      - Socket
+    name: Pull Request Typosquat
+    path: socket.pr.typosquat_purl
+    source: log
+  - groups:
+      - Socket
+    name: API Token ID
+    path: socket.api_token_id
+    source: log
+  - groups:
+      - OCSF
+    name: Activity ID
+    path: ocsf.activity_id
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Activity Name
+    path: ocsf.activity_name
+    source: log
+  - groups:
+      - OCSF
+    name: Category
+    path: ocsf.category_name
+    source: log
+  - groups:
+      - OCSF
+    name: Category ID
+    path: ocsf.category_uid
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Class
+    path: ocsf.class_name
+    source: log
+  - groups:
+      - OCSF
+    name: Class ID
+    path: ocsf.class_uid
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Type Name
+    path: ocsf.type_name
+    source: log
+  - groups:
+      - OCSF
+    name: Type ID
+    path: ocsf.type_uid
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Severity
+    path: ocsf.severity
+    source: log
+  - groups:
+      - OCSF
+    name: Severity ID
+    path: ocsf.severity_id
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Status
+    path: ocsf.status
+    source: log
+  - groups:
+      - OCSF
+    name: Status ID
+    path: ocsf.status_id
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Disposition
+    path: ocsf.disposition
+    source: log
+  - groups:
+      - OCSF
+    name: Disposition ID
+    path: ocsf.disposition_id
+    source: log
+    type: integer
+  - facetType: range
+    groups:
+      - OCSF
+    name: Count
+    path: ocsf.count
+    source: log
+    type: integer
+  - facetType: range
+    groups:
+      - OCSF
+    name: Event Time
+    path: ocsf.time
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Event Code
+    path: ocsf.metadata.event_code
+    source: log
+  - groups:
+      - OCSF
+    name: Product Name
+    path: ocsf.metadata.product.name
+    source: log
+  - groups:
+      - OCSF
+    name: Vendor Name
+    path: ocsf.metadata.product.vendor_name
+    source: log
+  - groups:
+      - OCSF
+    name: Metadata Tenant UID
+    path: ocsf.metadata.tenant_uid
+    source: log
+  - groups:
+      - OCSF
+    name: Email Address
+    path: ocsf.actor.user.email_addr
+    source: log
+  - groups:
+      - OCSF
+    name: Name
+    path: ocsf.actor.user.name
+    source: log
+  - groups:
+      - OCSF
+    name: Unique ID
+    path: ocsf.actor.user.uid
+    source: log
+  - groups:
+      - OCSF
+    name: Actor User Credential ID
+    path: ocsf.actor.user.credential_uid
+    source: log
+  - groups:
+      - OCSF
+    name: Source IP Address
+    path: ocsf.src_endpoint.ip
+    source: log
+  - groups:
+      - OCSF
+    name: Finding Info Unique ID
+    path: ocsf.finding_info.uid
+    source: log
+  - groups:
+      - OCSF
+    name: Finding Info Title
+    path: ocsf.finding_info.title
+    source: log
+  - groups:
+      - OCSF
+    name: Entity Name
+    path: ocsf.entity.name
+    source: log
+  - groups:
+      - OCSF
+    name: Entity Type
+    path: ocsf.entity.type
+    source: log
+  - groups:
+      - OCSF
+    name: Entity Unique ID
+    path: ocsf.entity.uid
+    source: log
+  - groups:
+      - OCSF
+    name: Group Name
+    path: ocsf.group.name
+    source: log
+  - groups:
+      - OCSF
+    name: Group Unique ID
+    path: ocsf.group.uid
+    source: log
+  - groups:
+      - OCSF
+    name: Privileges
+    path: ocsf.privileges
+    source: log
+  - groups:
+      - OCSF
+    name: Resources Array
+    path: ocsf.resources
+    source: log
+  - groups:
+      - OCSF
+    name: Service Name
+    path: ocsf.service.name
+    source: log
+  - groups:
+      - OCSF
+    name: Target Email Address
+    path: ocsf.user.email_addr
+    source: log
+  - groups:
+      - OCSF
+    name: Target Name
+    path: ocsf.user.name
+    source: log
+  - groups:
+      - OCSF
+    name: Target Unique ID
+    path: ocsf.user.uid
+    source: log
+pipeline:
+  type: pipeline
+  name: Socket
+  enabled: true
+  filter:
+    query: source:socket
+  processors:
+    - name: Name the stream in `evt.category` from the record's shape
+      type: category-processor
+      enabled: true
+      categories:
+        - filter:
+            query: '@data.alert.id:* OR @schemaType:alert*'
+          name: alerts
+        - filter:
+            query: '@data.pullRequest.id:* OR @schemaType:pull-request*'
+          name: pull-request
+        - filter:
+            query: '@event_id:*'
+          name: audit
+      target: evt.category
+    - name: Map `type` to `evt.name`
+      type: attribute-remapper
+      enabled: true
+      sources:
+        - type
+      sourceType: attribute
+      target: evt.name
+      targetType: attribute
+      preserveSource: true
+      overrideOnConflict: true
+    - name: Map `created_at`, `timestamp` to `socket_tmp.raw_time`
+      type: attribute-remapper
+      enabled: true
+      sources:
+        - created_at
+        - timestamp
+      sourceType: attribute
+      target: socket_tmp.raw_time
+      targetType: attribute
+      preserveSource: true
+      overrideOnConflict: true
+    - name: Parse `socket_tmp.raw_time` to epoch milliseconds in `socket_tmp.time`
+      type: grok-parser
+      enabled: true
+      source: socket_tmp.raw_time
+      samples:
+        - '2026-12-11T01:25:38.775Z'
+        - '2026-12-12T14:43:32.437560Z'
+      grok:
+        supportRules: ''
+        matchRules: |
+          micros %{date("yyyy-MM-dd'T'HH:mm:ss.SSSSSSZ"):socket_tmp.time}
+          millis %{date("yyyy-MM-dd'T'HH:mm:ss.SSSZ"):socket_tmp.time}
+          submillis_utc %{date("yyyy-MM-dd'T'HH:mm:ss.SSS"):socket_tmp.time}%{regex("[0-9]+")}Z
+          centis %{date("yyyy-MM-dd'T'HH:mm:ss.SSZ"):socket_tmp.time}
+          decis %{date("yyyy-MM-dd'T'HH:mm:ss.SZ"):socket_tmp.time}
+          seconds %{date("yyyy-MM-dd'T'HH:mm:ssZ"):socket_tmp.time}
+    - name: Define `socket_tmp.time`, `created_at`, or `timestamp` as the official date of the log
+      type: date-remapper
+      enabled: true
+      sources:
+        - socket_tmp.time
+        - created_at
+        - timestamp
+    - name: Audit log
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:audit'
+      processors:
+        - name: Map `status_code` to `http.status_code`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - status_code
+          sourceType: attribute
+          target: http.status_code
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: evt.outcome
+          type: category-processor
+          enabled: true
+          categories:
+            - filter:
+                query: '@payload.outcome:success'
+              name: success
+            - filter:
+                query: '@payload.outcome:* -@payload.outcome:""'
+              name: failure
+            - filter:
+                query: '@status_code:<400'
+              name: success
+            - filter:
+                query: '@status_code:>=400'
+              name: failure
+            - filter:
+                query: '@type:(*Denied OR *Failed)'
+              name: failure
+            - filter:
+                query: '*'
+              name: success
+          target: evt.outcome
+        - name: socket_tmp.log_status
+          type: category-processor
+          enabled: true
+          categories:
+            - filter:
+                query: '@evt.outcome:failure'
+              name: warn
+            - filter:
+                query: '*'
+              name: info
+          target: socket_tmp.log_status
+        - name: Look up candidate OCSF class from audit `type`
+          type: lookup-processor
+          enabled: true
+          source: type
+          target: socket_tmp.candidate_class
+          defaultLookup: '3004'
+          lookupTable: |-
+            createServiceAccount,3001
+            createUserWithPassword,3001
+            updateServiceAccount,3001
+            disableServiceAccount,3001
+            revokeServiceAccount,3001
+            userSignedIn,3002
+            ssoLoginCompleted,3002
+            sSOLoginCompleted,3002
+            SSOLoginCompleted,3002
+            userSignedOut,3002
+            sessionRevokedByUser,3002
+            userMagicLinkSent,3002
+            ssoEmailVerificationCompleted,3002
+            sSOEmailVerificationCompleted,3002
+            SSOEmailVerificationCompleted,3002
+            changeMemberRole,3005
+            memberRoleChanged,3005
+            scimMemberRoleAssigned,3005
+            assignServiceAccountRoles,3005
+            transferOwnership,3005
+            setSsoBypassMemberships,3005
+            setSsoBypassRbacRoles,3005
+            memberAccessRestricted,3005
+            memberAccessRevoked,3005
+            memberAccessReset,3005
+            memberAdded,3006
+            joinOrganization,3006
+            memberRemoved,3006
+            removeMember,3006
+            organizationIpPolicyDenied,6004
+            credentialNetworkPolicyDenied,6004
+    - name: Audit log > Map non-empty `user_email` to `usr.email`
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:audit @user_email:* -@user_email:""'
+      processors:
+        - name: Map `user_email` to `usr.email`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - user_email
+          sourceType: attribute
+          target: usr.email
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+    - name: Audit log > Map non-empty `user_id` to `usr.id`
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:audit @user_id:* -@user_id:""'
+      processors:
+        - name: Map `user_id` to `usr.id`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - user_id
+          sourceType: attribute
+          target: usr.id
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+    - name: Audit log > Map non-empty `ip_address` to `network.client.ip` and enrich GeoIP
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:audit @ip_address:* -@ip_address:""'
+      processors:
+        - name: Map `ip_address` to `network.client.ip`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - ip_address
+          sourceType: attribute
+          target: network.client.ip
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Look up `network.client.ip` in GeoIP
+          type: geo-ip-parser
+          enabled: true
+          sources:
+            - network.client.ip
+          target: network.client.geoip
+          ip_processing_behavior: do-nothing
+    - name: Audit log > Map non-empty `country_code` to `network.client.geoip.country.iso_code`
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:audit @country_code:* -@country_code:""'
+      processors:
+        - name: Map `country_code` to `network.client.geoip.country.iso_code`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - country_code
+          sourceType: attribute
+          target: network.client.geoip.country.iso_code
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: false
+    - name: Audit log > Map non-empty `user_agent` to `http.useragent`
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:audit @user_agent:* -@user_agent:""'
+      processors:
+        - name: Map `user_agent` to `http.useragent`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - user_agent
+          sourceType: attribute
+          target: http.useragent
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+    - name: Audit log > Map the API token ID to `socket.api_token_id`
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:audit (@payload.actor.apiTokenId:* OR @actor.apiTokenId:*)'
+      processors:
+        - name: Map `payload.actor.apiTokenId`, `actor.apiTokenId` to `socket.api_token_id`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - payload.actor.apiTokenId
+            - actor.apiTokenId
+          sourceType: attribute
+          target: socket.api_token_id
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+          targetFormat: string
+    - name: Audit log > Choose the OCSF class
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:audit'
+      processors:
+        - name: Choose the OCSF class from candidate class and required fields
+          type: category-processor
+          enabled: true
+          categories:
+            - filter:
+                query: '-@socket_tmp.time:*'
+              name: none
+            - filter:
+                query: '@socket_tmp.candidate_class:3001 (@payload.resource.id:* OR @payload.serviceAccountId:* OR @payload.metadata.name:* OR @payload.name:*)'
+              name: '3001'
+            - filter:
+                query: '@socket_tmp.candidate_class:3002 (@usr.email:* OR @usr.id:*)'
+              name: '3002'
+            - filter:
+                query: '@socket_tmp.candidate_class:3005 (@payload.newRole:* OR @payload.role:* OR @payload.newRoles:* OR @payload.roles:* OR @type:(transferOwnership OR setSsoBypassMemberships OR setSsoBypassRbacRoles OR memberAccessRestricted OR memberAccessRevoked OR memberAccessReset)) (@payload.memberUserId:* OR @payload.targetUserId:* OR @payload.resource.id:* OR @payload.memberEmail:* OR @payload.targetUserEmail:*)'
+              name: '3005'
+            - filter:
+                query: '@socket_tmp.candidate_class:3006 (@organization_id:* OR @organization_name:*) (@payload.memberUserId:* OR @payload.targetUserId:* OR @payload.resource.id:* OR @payload.memberEmail:* OR @payload.targetUserEmail:* OR (@type:(memberAdded OR joinOrganization) (@payload.userId:* OR @usr.id:* OR @usr.email:*)))'
+              name: '3006'
+            - filter:
+                query: '@socket_tmp.candidate_class:6004 (@http.useragent:* OR @payload.request.path:* OR @payload.request.method:*) (@payload.request.path:* OR @payload.metadata.surface:* OR @payload.source:*)'
+              name: '6004'
+            - filter:
+                query: '@socket_tmp.candidate_class:3004 -@type:(svd* OR coana* OR autopatch* OR slack* OR npmStagingToken* OR admin*Reachability*) (@payload.resource.id:* OR @payload.webhookId:* OR @payload.repositoryId:* OR @payload.fullScanId:* OR @payload.labelId:* OR @payload.alertResolutionUuid:* OR @payload.alertKey:* OR @payload.tokenId:* OR @payload.metadata.name:* OR @payload.name:* OR @payload.labelName:* OR @payload.newPlanName:* OR @payload.settingKey:* OR (-@type:(*Webhook OR *ApiToken* OR *Repository OR *FullScan OR *Report OR *Label OR *AlertTriage OR *AlertResolution) @organization_id:*))'
+              name: '3004'
+            - filter:
+                query: '*'
+              name: '0'
+          target: socket_tmp.ocsf_class
+    - name: Audit log > API token credential of a known user
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:audit -@socket_tmp.ocsf_class:none @socket.api_token_id:* (@usr.email:* OR @usr.id:*)'
+      processors:
+        - name: Map `socket.api_token_id` to `socket_tmp.actor_credential_uid`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - socket.api_token_id
+          sourceType: attribute
+          target: socket_tmp.actor_credential_uid
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+          targetFormat: string
+    - name: Audit log > Client country when Socket gives its IP address
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:audit -@socket_tmp.ocsf_class:(0 OR none) @network.client.ip:* @country_code:* -@country_code:""'
+      processors:
+        - name: Map `country_code` to `socket_tmp.client_country`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - country_code
+          sourceType: attribute
+          target: socket_tmp.client_country
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+    - name: Organization alerts
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:alerts'
+      processors:
+        - name: Look up `socket_tmp.log_status` from `data.alert.severity`
+          type: lookup-processor
+          enabled: true
+          source: data.alert.severity
+          target: socket_tmp.log_status
+          defaultLookup: info
+          lookupTable: |-
+            critical,critical
+            high,error
+            medium,warn
+        - name: Flag an update to a critical or high alert, a known-exploited CVE, or one the policy blocks or warns on
+          type: category-processor
+          enabled: true
+          categories:
+            - filter:
+                query: '@type:"alert:updated" (@data.alert.severity:(critical OR high) OR @data.alert.locations.action:(error OR warn) OR @data.alert.vulnerability.isKev:true)'
+              name: 'true'
+          target: socket.material
+        - name: Copy `artifact.type` of the first `data.alert.locations` item matching `artifact.name:*` to `socket_tmp.alert.package.type`
+          type: array-processor
+          enabled: true
+          operation:
+            source: data.alert.locations
+            target: socket_tmp.alert.package.type
+            filter: artifact.name:*
+            valueToExtract: artifact.type
+            type: select
+        - name: Copy `artifact.namespace` of the first `data.alert.locations` item matching `artifact.name:*` to `socket_tmp.alert.package.namespace`
+          type: array-processor
+          enabled: true
+          operation:
+            source: data.alert.locations
+            target: socket_tmp.alert.package.namespace
+            filter: artifact.name:*
+            valueToExtract: artifact.namespace
+            type: select
+        - name: Copy `artifact.name` of the first `data.alert.locations` item matching `artifact.name:*` to `socket_tmp.alert.package.name`
+          type: array-processor
+          enabled: true
+          operation:
+            source: data.alert.locations
+            target: socket_tmp.alert.package.name
+            filter: artifact.name:*
+            valueToExtract: artifact.name
+            type: select
+        - name: Copy `artifact.version` of the first `data.alert.locations` item matching `artifact.name:*` to `socket_tmp.alert.package.version`
+          type: array-processor
+          enabled: true
+          operation:
+            source: data.alert.locations
+            target: socket_tmp.alert.package.version
+            filter: artifact.name:*
+            valueToExtract: artifact.version
+            type: select
+        - name: Parse `data.alert.createdAt` to epoch milliseconds in `socket_tmp.alert.created_time`
+          type: grok-parser
+          enabled: true
+          source: data.alert.createdAt
+          samples:
+            - '2026-12-11T01:26:38.000Z'
+          grok:
+            supportRules: ''
+            matchRules: |
+              micros %{date("yyyy-MM-dd'T'HH:mm:ss.SSSSSSZ"):socket_tmp.alert.created_time}
+              millis %{date("yyyy-MM-dd'T'HH:mm:ss.SSSZ"):socket_tmp.alert.created_time}
+              submillis_utc %{date("yyyy-MM-dd'T'HH:mm:ss.SSS"):socket_tmp.alert.created_time}%{regex("[0-9]+")}Z
+              centis %{date("yyyy-MM-dd'T'HH:mm:ss.SSZ"):socket_tmp.alert.created_time}
+              decis %{date("yyyy-MM-dd'T'HH:mm:ss.SZ"):socket_tmp.alert.created_time}
+              seconds %{date("yyyy-MM-dd'T'HH:mm:ssZ"):socket_tmp.alert.created_time}
+        - name: Parse `data.alert.updatedAt` to epoch milliseconds in `socket_tmp.alert.modified_time`
+          type: grok-parser
+          enabled: true
+          source: data.alert.updatedAt
+          samples:
+            - '2026-12-12T14:43:01.000Z'
+          grok:
+            supportRules: ''
+            matchRules: |
+              micros %{date("yyyy-MM-dd'T'HH:mm:ss.SSSSSSZ"):socket_tmp.alert.modified_time}
+              millis %{date("yyyy-MM-dd'T'HH:mm:ss.SSSZ"):socket_tmp.alert.modified_time}
+              submillis_utc %{date("yyyy-MM-dd'T'HH:mm:ss.SSS"):socket_tmp.alert.modified_time}%{regex("[0-9]+")}Z
+              centis %{date("yyyy-MM-dd'T'HH:mm:ss.SSZ"):socket_tmp.alert.modified_time}
+              decis %{date("yyyy-MM-dd'T'HH:mm:ss.SZ"):socket_tmp.alert.modified_time}
+              seconds %{date("yyyy-MM-dd'T'HH:mm:ssZ"):socket_tmp.alert.modified_time}
+    - name: Organization alerts > Build unscoped package URL
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:alerts @socket_tmp.alert.package.type:* -@socket_tmp.alert.package.type:"" @socket_tmp.alert.package.name:* -@socket_tmp.alert.package.name:"" @socket_tmp.alert.package.version:* -@socket_tmp.alert.package.version:"" (-@socket_tmp.alert.package.namespace:* OR @socket_tmp.alert.package.namespace:"")'
+      processors:
+        - name: Build the package URL without namespace
+          type: string-builder-processor
+          enabled: true
+          template: pkg:%{socket_tmp.alert.package.type}/%{socket_tmp.alert.package.name}@%{socket_tmp.alert.package.version}
+          target: socket_tmp.alert.purl
+          replaceMissing: false
+    - name: Organization alerts > Build scoped package URL
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:alerts @socket_tmp.alert.package.type:* -@socket_tmp.alert.package.type:"" @socket_tmp.alert.package.namespace:* -@socket_tmp.alert.package.namespace:"" @socket_tmp.alert.package.name:* -@socket_tmp.alert.package.name:"" @socket_tmp.alert.package.version:* -@socket_tmp.alert.package.version:""'
+      processors:
+        - name: Build the package URL with namespace
+          type: string-builder-processor
+          enabled: true
+          template: pkg:%{socket_tmp.alert.package.type}/%{socket_tmp.alert.package.namespace}/%{socket_tmp.alert.package.name}@%{socket_tmp.alert.package.version}
+          target: socket_tmp.alert.purl
+          replaceMissing: false
+    - name: Organization alerts > Parse advisory ID when Socket names no CVE
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:alerts @data.alert.category:vulnerability -@data.alert.vulnerability.cveId:*'
+      processors:
+        - name: Parse advisory ID from `data.alert.vulnerability.url` into `socket_tmp.alert.advisory_uid`
+          type: grok-parser
+          enabled: true
+          source: data.alert.vulnerability.url
+          samples:
+            - https://github.com/advisories/GHSA-pxvg-2qj5-37jq
+            - https://github.com/sparklemotion/nokogiri/security/advisories/GHSA-xc9x-jj77-9p9j
+            - https://rustsec.org/advisories/RUSTSEC-2023-0071.html
+          grok:
+            supportRules: ''
+            matchRules: |
+              advisory %{regex("https?://[^\\s?#]+/")}%{regex("(?:GHSA|RUSTSEC|PYSEC|GO|OSV|DSA|ALAS|MAL)-[-0-9a-zA-Z]+"):socket_tmp.alert.advisory_uid}%{regex("(?:\\.html)?(?:[/?#].*)?")}
+    - name: Organization alerts > Fallback advisory ID from `ghsaIds` when URL has none
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:alerts @data.alert.category:vulnerability -@data.alert.vulnerability.cveId:* -@socket_tmp.alert.advisory_uid:* @data.alert.vulnerability.ghsaIds:*'
+      processors:
+        - name: Wrap `data.alert.vulnerability.ghsaIds` items for selection
+          type: array-map-processor
+          enabled: true
+          source: data.alert.vulnerability.ghsaIds
+          target: socket_tmp.alert.ghsa_items
+          preserveSource: true
+          processors:
+            - type: attribute-remapper
+              name: Map `$sourceElem` to `$targetElem.id`
+              sources:
+                - $sourceElem
+              target: $targetElem.id
+              preserveSource: true
+              overrideOnConflict: false
+        - name: Select first GHSA ID into `socket_tmp.alert.advisory_uid`
+          type: array-processor
+          enabled: true
+          operation:
+            source: socket_tmp.alert.ghsa_items
+            target: socket_tmp.alert.advisory_uid
+            filter: id:*
+            valueToExtract: id
+            type: select
+    - name: Organization alerts > Choose the OCSF class
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:alerts'
+      processors:
+        - name: Vulnerabilities with a CVE or advisory ID are Vulnerability Findings, other alerts Detection Findings
+          type: category-processor
+          enabled: true
+          categories:
+            - filter:
+                query: '-@socket_tmp.time:*'
+              name: none
+            - filter:
+                query: '@data.alert.category:vulnerability (@data.alert.vulnerability.cveId:* OR @socket_tmp.alert.advisory_uid:*)'
+              name: '2002'
+            - filter:
+                query: '*'
+              name: '2004'
+          target: socket_tmp.ocsf_class
+    - name: Pull request scans
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:pull-request'
+      processors:
+        - name: Count `data.scan.newAlerts` into `socket.pr.new_alert_count`
+          type: array-processor
+          enabled: true
+          operation:
+            source: data.scan.newAlerts
+            target: socket.pr.new_alert_count
+            type: length
+        - name: Copy `dependencyPurl` of the first `data.scan.newAlerts` item matching `type:(malware OR gptMalware)` to `socket.pr.malware_purl`
+          type: array-processor
+          enabled: true
+          operation:
+            source: data.scan.newAlerts
+            target: socket.pr.malware_purl
+            filter: type:(malware OR gptMalware)
+            valueToExtract: dependencyPurl
+            type: select
+        - name: Copy `type` of the first `data.scan.newAlerts` item matching `type:(malware OR gptMalware)` to `socket_tmp.pr.malware_type`
+          type: array-processor
+          enabled: true
+          operation:
+            source: data.scan.newAlerts
+            target: socket_tmp.pr.malware_type
+            filter: type:(malware OR gptMalware)
+            valueToExtract: type
+            type: select
+        - name: Copy `dependencyPurl` of the first `data.scan.newAlerts` item matching `type:(didYouMean OR gptDidYouMean)` to `socket.pr.typosquat_purl`
+          type: array-processor
+          enabled: true
+          operation:
+            source: data.scan.newAlerts
+            target: socket.pr.typosquat_purl
+            filter: type:(didYouMean OR gptDidYouMean)
+            valueToExtract: dependencyPurl
+            type: select
+        - name: socket_tmp.log_status
+          type: category-processor
+          enabled: true
+          categories:
+            - filter:
+                query: '@data.scan.conclusion:block'
+              name: error
+            - filter:
+                query: '@socket.pr.new_alert_count:>0'
+              name: warn
+            - filter:
+                query: '*'
+              name: info
+          target: socket_tmp.log_status
+        - name: Scans with alerts and a diffScanId are Detection Findings, others Base Events
+          type: category-processor
+          enabled: true
+          categories:
+            - filter:
+                query: '-@socket_tmp.time:*'
+              name: none
+            - filter:
+                query: '@socket.pr.new_alert_count:>0 @data.scan.diffScanId:*'
+              name: '2004'
+            - filter:
+                query: '*'
+              name: '0'
+          target: socket_tmp.ocsf_class
+    - name: Pull request scans > Map non-empty author `externalUserName` to `usr.name`
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:pull-request @data.pullRequest.author.externalUserName:* -@data.pullRequest.author.externalUserName:""'
+      processors:
+        - name: Map `data.pullRequest.author.externalUserName` to `usr.name`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - data.pullRequest.author.externalUserName
+          sourceType: attribute
+          target: usr.name
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+    - name: Pull request scans > Map non-empty author `email` to `usr.email`
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:pull-request @data.pullRequest.author.email:* -@data.pullRequest.author.email:""'
+      processors:
+        - name: Map `data.pullRequest.author.email` to `usr.email`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - data.pullRequest.author.email
+          sourceType: attribute
+          target: usr.email
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+    - name: Pull request scans > Map non-empty author `externalUserId` to `usr.id`
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:pull-request @data.pullRequest.author.externalUserId:* -@data.pullRequest.author.externalUserId:""'
+      processors:
+        - name: Map `data.pullRequest.author.externalUserId` to `usr.id`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - data.pullRequest.author.externalUserId
+          sourceType: attribute
+          target: usr.id
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+          targetFormat: string
+    - name: Define `socket_tmp.log_status` as the official status of the log
+      type: status-remapper
+      enabled: true
+      sources:
+        - socket_tmp.log_status
+    - name: OCSF pre transformations
+      type: pipeline
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: '@socket_tmp.ocsf_class:* -@socket_tmp.ocsf_class:none'
+      processors:
+        - name: Add product name
+          type: string-builder-processor
+          enabled: true
+          template: Socket
+          target: ocsf.metadata.product.name
+          replaceMissing: false
+        - name: Add product vendor
+          type: string-builder-processor
+          enabled: true
+          template: Socket
+          target: ocsf.metadata.product.vendor_name
+          replaceMissing: false
+        - name: Add log name
+          type: category-processor
+          enabled: true
+          categories:
+            - filter:
+                query: '@evt.category:audit'
+              name: Audit Log
+            - filter:
+                query: '@evt.category:alerts'
+              name: Alerts
+            - filter:
+                query: '@evt.category:pull-request'
+              name: Pull Request Scans
+          target: ocsf.metadata.log_name
+        - name: Map `data.alert.type`, `type` to `ocsf.metadata.event_code`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - data.alert.type
+            - type
+          sourceType: attribute
+          target: ocsf.metadata.event_code
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Map `event_id`, `eventId` to `ocsf.metadata.uid`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - event_id
+            - eventId
+          sourceType: attribute
+          target: ocsf.metadata.uid
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+          targetFormat: string
+        - name: Map `organization_id`, `data.organization.id` to `ocsf.metadata.tenant_uid`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - organization_id
+            - data.organization.id
+          sourceType: attribute
+          target: ocsf.metadata.tenant_uid
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+          targetFormat: string
+        - name: Map `created_at`, `timestamp` to `ocsf.metadata.original_time`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - created_at
+            - timestamp
+          sourceType: attribute
+          target: ocsf.metadata.original_time
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+          targetFormat: string
+        - name: Map `socket_tmp.time` to `ocsf.time`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - socket_tmp.time
+          sourceType: attribute
+          target: ocsf.time
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+    - name: OCSF sub pipeline for class Account Change [3001] (Audit log)
+      type: pipeline
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: '@evt.category:audit @socket_tmp.ocsf_class:3001'
+      processors:
+        - name: Apply OCSF schema for 3001
+          type: schema-processor
+          enabled: true
+          schema:
+            schemaType: ocsf
+            version: 1.5.0
+            className: Account Change
+            classUid: 3001
+            extensions: []
+            profiles: []
+          mappers:
+            - name: Map `ocsf.metadata.product.name` to `ocsf.metadata.product.name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.product.name
+              target: ocsf.metadata.product.name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.product.vendor_name` to `ocsf.metadata.product.vendor_name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.product.vendor_name
+              target: ocsf.metadata.product.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.log_name` to `ocsf.metadata.log_name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.log_name
+              target: ocsf.metadata.log_name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.event_code` to `ocsf.metadata.event_code`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.metadata.event_code
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.uid` to `ocsf.metadata.uid`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.uid
+              target: ocsf.metadata.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.original_time` to `ocsf.metadata.original_time`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.original_time
+              target: ocsf.metadata.original_time
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.tenant_uid` to `ocsf.metadata.tenant_uid`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.tenant_uid
+              target: ocsf.metadata.tenant_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.time` to `ocsf.time`
+              type: schema-remapper
+              sources:
+                - ocsf.time
+              target: ocsf.time
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.event_code` to `ocsf.message`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.message
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `usr.email` to `ocsf.actor.user.email_addr`
+              type: schema-remapper
+              sources:
+                - usr.email
+              target: ocsf.actor.user.email_addr
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `usr.email` to `ocsf.actor.user.name`
+              type: schema-remapper
+              sources:
+                - usr.email
+              target: ocsf.actor.user.name
+              preserveSource: true
+              overrideOnConflict: false
+            - name: Map `usr.id` to `ocsf.actor.user.uid`
+              type: schema-remapper
+              sources:
+                - usr.id
+              target: ocsf.actor.user.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `socket_tmp.actor_credential_uid` to `ocsf.actor.user.credential_uid`
+              type: schema-remapper
+              sources:
+                - socket_tmp.actor_credential_uid
+              target: ocsf.actor.user.credential_uid
+              preserveSource: false
+              overrideOnConflict: true
+            - name: Map `network.client.ip` to `ocsf.src_endpoint.ip`
+              type: schema-remapper
+              sources:
+                - network.client.ip
+              target: ocsf.src_endpoint.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `socket_tmp.client_country` to `ocsf.src_endpoint.location.country`
+              type: schema-remapper
+              sources:
+                - socket_tmp.client_country
+              target: ocsf.src_endpoint.location.country
+              preserveSource: false
+              overrideOnConflict: true
+            - name: Map `http.useragent` to `ocsf.http_request.user_agent`
+              type: schema-remapper
+              sources:
+                - http.useragent
+              target: ocsf.http_request.user_agent
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.request.path` to `ocsf.http_request.url.path`
+              type: schema-remapper
+              sources:
+                - payload.request.path
+              target: ocsf.http_request.url.path
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.request.method` to `ocsf.http_request.http_method`
+              type: schema-remapper
+              sources:
+                - payload.request.method
+              target: ocsf.http_request.http_method
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `http.status_code` to `ocsf.status_code`
+              type: schema-remapper
+              sources:
+                - http.status_code
+              target: ocsf.status_code
+              preserveSource: true
+              overrideOnConflict: true
+              targetFormat: string
+            - name: Map `payload.requestId`, `payload.request.id` to `ocsf.metadata.correlation_uid`
+              type: schema-remapper
+              sources:
+                - payload.requestId
+                - payload.request.id
+              target: ocsf.metadata.correlation_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.resource.id`, `payload.serviceAccountId` to `ocsf.user.uid`
+              type: schema-remapper
+              sources:
+                - payload.resource.id
+                - payload.serviceAccountId
+              target: ocsf.user.uid
+              preserveSource: true
+              overrideOnConflict: true
+              targetFormat: string
+            - name: Map `payload.metadata.name`, `payload.name` to `ocsf.user.name`
+              type: schema-remapper
+              sources:
+                - payload.metadata.name
+                - payload.name
+              target: ocsf.user.name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: ocsf.activity_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '@ocsf.metadata.event_code:(createServiceAccount OR createUserWithPassword)'
+                  name: Create
+                  id: 1
+                - filter:
+                    query: '@ocsf.metadata.event_code:disableServiceAccount'
+                  name: Disable
+                  id: 5
+                - filter:
+                    query: '@ocsf.metadata.event_code:revokeServiceAccount'
+                  name: Delete
+                  id: 6
+                - filter:
+                    query: '@ocsf.metadata.event_code:*'
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.activity_name
+                id: ocsf.activity_id
+              fallback:
+                values:
+                  ocsf.activity_id: '99'
+                  ocsf.activity_name: Other
+                sources:
+                  ocsf.activity_name:
+                    - ocsf.metadata.event_code
+            - name: ocsf.status_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '@evt.outcome:success OR @data.scan.conclusion:allow'
+                  name: Success
+                  id: 1
+                - filter:
+                    query: '@evt.outcome:failure OR @data.scan.conclusion:block'
+                  name: Failure
+                  id: 2
+                - filter:
+                    query: '*'
+                  name: Unknown
+                  id: 0
+              targets:
+                name: ocsf.status
+                id: ocsf.status_id
+            - name: ocsf.severity_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '*'
+                  name: Informational
+                  id: 1
+              targets:
+                name: ocsf.severity
+                id: ocsf.severity_id
+    - name: OCSF sub pipeline for class Authentication [3002] (Audit log)
+      type: pipeline
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: '@evt.category:audit @socket_tmp.ocsf_class:3002'
+      processors:
+        - name: Name the service signed in to
+          type: string-builder-processor
+          enabled: true
+          template: Socket
+          target: socket_tmp.service_name
+          replaceMissing: false
+        - name: Apply OCSF schema for 3002
+          type: schema-processor
+          enabled: true
+          schema:
+            schemaType: ocsf
+            version: 1.5.0
+            className: Authentication
+            classUid: 3002
+            extensions: []
+            profiles: []
+          mappers:
+            - name: Map `ocsf.metadata.product.name` to `ocsf.metadata.product.name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.product.name
+              target: ocsf.metadata.product.name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.product.vendor_name` to `ocsf.metadata.product.vendor_name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.product.vendor_name
+              target: ocsf.metadata.product.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.log_name` to `ocsf.metadata.log_name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.log_name
+              target: ocsf.metadata.log_name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.event_code` to `ocsf.metadata.event_code`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.metadata.event_code
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.uid` to `ocsf.metadata.uid`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.uid
+              target: ocsf.metadata.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.original_time` to `ocsf.metadata.original_time`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.original_time
+              target: ocsf.metadata.original_time
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.tenant_uid` to `ocsf.metadata.tenant_uid`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.tenant_uid
+              target: ocsf.metadata.tenant_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.time` to `ocsf.time`
+              type: schema-remapper
+              sources:
+                - ocsf.time
+              target: ocsf.time
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.event_code` to `ocsf.message`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.message
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `usr.email` to `ocsf.actor.user.email_addr`
+              type: schema-remapper
+              sources:
+                - usr.email
+              target: ocsf.actor.user.email_addr
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `usr.email` to `ocsf.actor.user.name`
+              type: schema-remapper
+              sources:
+                - usr.email
+              target: ocsf.actor.user.name
+              preserveSource: true
+              overrideOnConflict: false
+            - name: Map `usr.id` to `ocsf.actor.user.uid`
+              type: schema-remapper
+              sources:
+                - usr.id
+              target: ocsf.actor.user.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `socket_tmp.actor_credential_uid` to `ocsf.actor.user.credential_uid`
+              type: schema-remapper
+              sources:
+                - socket_tmp.actor_credential_uid
+              target: ocsf.actor.user.credential_uid
+              preserveSource: false
+              overrideOnConflict: true
+            - name: Map `network.client.ip` to `ocsf.src_endpoint.ip`
+              type: schema-remapper
+              sources:
+                - network.client.ip
+              target: ocsf.src_endpoint.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `socket_tmp.client_country` to `ocsf.src_endpoint.location.country`
+              type: schema-remapper
+              sources:
+                - socket_tmp.client_country
+              target: ocsf.src_endpoint.location.country
+              preserveSource: false
+              overrideOnConflict: true
+            - name: Map `http.useragent` to `ocsf.http_request.user_agent`
+              type: schema-remapper
+              sources:
+                - http.useragent
+              target: ocsf.http_request.user_agent
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.request.path` to `ocsf.http_request.url.path`
+              type: schema-remapper
+              sources:
+                - payload.request.path
+              target: ocsf.http_request.url.path
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.request.method` to `ocsf.http_request.http_method`
+              type: schema-remapper
+              sources:
+                - payload.request.method
+              target: ocsf.http_request.http_method
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `http.status_code` to `ocsf.status_code`
+              type: schema-remapper
+              sources:
+                - http.status_code
+              target: ocsf.status_code
+              preserveSource: true
+              overrideOnConflict: true
+              targetFormat: string
+            - name: Map `payload.requestId`, `payload.request.id` to `ocsf.metadata.correlation_uid`
+              type: schema-remapper
+              sources:
+                - payload.requestId
+                - payload.request.id
+              target: ocsf.metadata.correlation_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `usr.email` to `ocsf.user.email_addr`
+              type: schema-remapper
+              sources:
+                - usr.email
+              target: ocsf.user.email_addr
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `usr.email` to `ocsf.user.name`
+              type: schema-remapper
+              sources:
+                - usr.email
+              target: ocsf.user.name
+              preserveSource: true
+              overrideOnConflict: false
+            - name: Map `usr.id` to `ocsf.user.uid`
+              type: schema-remapper
+              sources:
+                - usr.id
+              target: ocsf.user.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `socket_tmp.service_name` to `ocsf.service.name`
+              type: schema-remapper
+              sources:
+                - socket_tmp.service_name
+              target: ocsf.service.name
+              preserveSource: false
+              overrideOnConflict: true
+            - name: ocsf.activity_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '@ocsf.metadata.event_code:(userSignedIn OR ssoLoginCompleted OR sSOLoginCompleted OR SSOLoginCompleted)'
+                  name: Logon
+                  id: 1
+                - filter:
+                    query: '@ocsf.metadata.event_code:(userSignedOut OR sessionRevokedByUser)'
+                  name: Logoff
+                  id: 2
+                - filter:
+                    query: '@ocsf.metadata.event_code:userMagicLinkSent'
+                  name: Preauth
+                  id: 6
+                - filter:
+                    query: '@ocsf.metadata.event_code:*'
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.activity_name
+                id: ocsf.activity_id
+              fallback:
+                values:
+                  ocsf.activity_id: '99'
+                  ocsf.activity_name: Other
+                sources:
+                  ocsf.activity_name:
+                    - ocsf.metadata.event_code
+            - name: ocsf.status_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '@evt.outcome:success OR @data.scan.conclusion:allow'
+                  name: Success
+                  id: 1
+                - filter:
+                    query: '@evt.outcome:failure OR @data.scan.conclusion:block'
+                  name: Failure
+                  id: 2
+                - filter:
+                    query: '*'
+                  name: Unknown
+                  id: 0
+              targets:
+                name: ocsf.status
+                id: ocsf.status_id
+            - name: ocsf.severity_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '*'
+                  name: Informational
+                  id: 1
+              targets:
+                name: ocsf.severity
+                id: ocsf.severity_id
+    - name: Audit log > Entity Management [3004] > Fallback entity type and org UID
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:audit @socket_tmp.ocsf_class:3004 -@payload.resource.type:*'
+      processors:
+        - name: Name the entity type from the audit `type` when the payload has no `resource.type`
+          type: category-processor
+          enabled: true
+          categories:
+            - filter:
+                query: '@type:*Webhook'
+              name: webhook
+            - filter:
+                query: '@type:*ApiToken*'
+              name: apiToken
+            - filter:
+                query: '@type:*Repository'
+              name: repository
+            - filter:
+                query: '@type:*FullScan'
+              name: fullScan
+            - filter:
+                query: '@type:*Report'
+              name: report
+            - filter:
+                query: '@type:*Label'
+              name: repositoryLabel
+            - filter:
+                query: '@type:*AlertTriage'
+              name: alertTriage
+            - filter:
+                query: '@type:*AlertResolution'
+              name: alertResolution
+            - filter:
+                query: '@type:*AlertPolicyRule'
+              name: alertPolicyRule
+            - filter:
+                query: '@type:*AlertPolicy'
+              name: alertPolicy
+            - filter:
+                query: '@type:*PolicyException'
+              name: policyException
+            - filter:
+                query: '@type:*FirewallDeploymentConfig'
+              name: firewallDeploymentConfig
+            - filter:
+                query: '@type:(*OAuth* OR *Oauth* OR *oauth*)'
+              name: oauthClient
+            - filter:
+                query: '@type:*ServiceAccount*'
+              name: serviceAccount
+            - filter:
+                query: '@type:(*Integration OR *GithubInstall)'
+              name: integration
+            - filter:
+                query: '@type:(*OrganizationPlan OR *PlanSubscriptionSeats)'
+              name: organizationPlan
+            - filter:
+                query: '@type:(*OrganizationData OR *ArchivedRepositoryAlerts)'
+              name: organizationData
+            - filter:
+                query: '@type:(*Policy* OR *LicenseApprovals)'
+              name: organizationPolicy
+            - filter:
+                query: '*'
+              name: organizationSetting
+          target: socket_tmp.entity_type
+    - name: Audit log > Entity Management [3004] > Organization UID fallback for org-scoped entities
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:audit @socket_tmp.ocsf_class:3004 @socket_tmp.entity_type:(organizationSetting OR organizationData OR organizationPolicy OR integration)'
+      processors:
+        - name: Map `organization_id` to `socket_tmp.org_entity_uid`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - organization_id
+          sourceType: attribute
+          target: socket_tmp.org_entity_uid
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+          targetFormat: string
+    - name: OCSF sub pipeline for class Entity Management [3004] (Audit log)
+      type: pipeline
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: '@evt.category:audit @socket_tmp.ocsf_class:3004'
+      processors:
+        - name: Apply OCSF schema for 3004
+          type: schema-processor
+          enabled: true
+          schema:
+            schemaType: ocsf
+            version: 1.5.0
+            className: Entity Management
+            classUid: 3004
+            extensions: []
+            profiles: []
+          mappers:
+            - name: Map `ocsf.metadata.product.name` to `ocsf.metadata.product.name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.product.name
+              target: ocsf.metadata.product.name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.product.vendor_name` to `ocsf.metadata.product.vendor_name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.product.vendor_name
+              target: ocsf.metadata.product.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.log_name` to `ocsf.metadata.log_name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.log_name
+              target: ocsf.metadata.log_name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.event_code` to `ocsf.metadata.event_code`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.metadata.event_code
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.uid` to `ocsf.metadata.uid`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.uid
+              target: ocsf.metadata.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.original_time` to `ocsf.metadata.original_time`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.original_time
+              target: ocsf.metadata.original_time
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.tenant_uid` to `ocsf.metadata.tenant_uid`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.tenant_uid
+              target: ocsf.metadata.tenant_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.time` to `ocsf.time`
+              type: schema-remapper
+              sources:
+                - ocsf.time
+              target: ocsf.time
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.event_code` to `ocsf.message`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.message
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `usr.email` to `ocsf.actor.user.email_addr`
+              type: schema-remapper
+              sources:
+                - usr.email
+              target: ocsf.actor.user.email_addr
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `usr.email` to `ocsf.actor.user.name`
+              type: schema-remapper
+              sources:
+                - usr.email
+              target: ocsf.actor.user.name
+              preserveSource: true
+              overrideOnConflict: false
+            - name: Map `usr.id` to `ocsf.actor.user.uid`
+              type: schema-remapper
+              sources:
+                - usr.id
+              target: ocsf.actor.user.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `socket_tmp.actor_credential_uid` to `ocsf.actor.user.credential_uid`
+              type: schema-remapper
+              sources:
+                - socket_tmp.actor_credential_uid
+              target: ocsf.actor.user.credential_uid
+              preserveSource: false
+              overrideOnConflict: true
+            - name: Map `network.client.ip` to `ocsf.src_endpoint.ip`
+              type: schema-remapper
+              sources:
+                - network.client.ip
+              target: ocsf.src_endpoint.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `socket_tmp.client_country` to `ocsf.src_endpoint.location.country`
+              type: schema-remapper
+              sources:
+                - socket_tmp.client_country
+              target: ocsf.src_endpoint.location.country
+              preserveSource: false
+              overrideOnConflict: true
+            - name: Map `http.useragent` to `ocsf.http_request.user_agent`
+              type: schema-remapper
+              sources:
+                - http.useragent
+              target: ocsf.http_request.user_agent
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.request.path` to `ocsf.http_request.url.path`
+              type: schema-remapper
+              sources:
+                - payload.request.path
+              target: ocsf.http_request.url.path
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.request.method` to `ocsf.http_request.http_method`
+              type: schema-remapper
+              sources:
+                - payload.request.method
+              target: ocsf.http_request.http_method
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `http.status_code` to `ocsf.status_code`
+              type: schema-remapper
+              sources:
+                - http.status_code
+              target: ocsf.status_code
+              preserveSource: true
+              overrideOnConflict: true
+              targetFormat: string
+            - name: Map `payload.requestId`, `payload.request.id` to `ocsf.metadata.correlation_uid`
+              type: schema-remapper
+              sources:
+                - payload.requestId
+                - payload.request.id
+              target: ocsf.metadata.correlation_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.resource.id`, `payload.webhookId`, `payload.repositoryId`, `payload.fullScanId`, `payload.labelId`, `payload.alertResolutionUuid`, `payload.alertKey`, `payload.tokenId`, `socket_tmp.org_entity_uid` to `ocsf.entity.uid`
+              type: schema-remapper
+              sources:
+                - payload.resource.id
+                - payload.webhookId
+                - payload.repositoryId
+                - payload.fullScanId
+                - payload.labelId
+                - payload.alertResolutionUuid
+                - payload.alertKey
+                - payload.tokenId
+                - socket_tmp.org_entity_uid
+              target: ocsf.entity.uid
+              preserveSource: true
+              overrideOnConflict: true
+              targetFormat: string
+            - name: Map `payload.resource.type`, `socket_tmp.entity_type` to `ocsf.entity.type`
+              type: schema-remapper
+              sources:
+                - payload.resource.type
+                - socket_tmp.entity_type
+              target: ocsf.entity.type
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.metadata.name`, `payload.name`, `payload.labelName`, `payload.newPlanName`, `payload.settingKey` to `ocsf.entity.name`
+              type: schema-remapper
+              sources:
+                - payload.metadata.name
+                - payload.name
+                - payload.labelName
+                - payload.newPlanName
+                - payload.settingKey
+              target: ocsf.entity.name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.before`, `payload.metadata` to `ocsf.entity.data`
+              type: schema-remapper
+              sources:
+                - payload.before
+                - payload.metadata
+              target: ocsf.entity.data
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.settingValue` to `ocsf.entity_result.data`
+              type: schema-remapper
+              sources:
+                - payload.settingValue
+              target: ocsf.entity_result.data
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.settingKey` to `ocsf.entity_result.name`
+              type: schema-remapper
+              sources:
+                - payload.settingKey
+              target: ocsf.entity_result.name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: ocsf.activity_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '@payload.action:create'
+                  name: Create
+                  id: 1
+                - filter:
+                    query: '@payload.action:read'
+                  name: Read
+                  id: 2
+                - filter:
+                    query: '@payload.action:(update OR associate OR disassociate)'
+                  name: Update
+                  id: 3
+                - filter:
+                    query: '@payload.action:delete'
+                  name: Delete
+                  id: 4
+                - filter:
+                    query: '@payload.action:enable'
+                  name: Enable
+                  id: 8
+                - filter:
+                    query: '@payload.action:(disable OR revoke)'
+                  name: Disable
+                  id: 9
+                - filter:
+                    query: '@ocsf.metadata.event_code:(create* OR add* OR *Connected)'
+                  name: Create
+                  id: 1
+                - filter:
+                    query: '@ocsf.metadata.event_code:(update* OR change* OR set* OR rotate* OR approve* OR reorder* OR associate* OR disassociate* OR upgrade* OR downgrade* OR expire*)'
+                  name: Update
+                  id: 3
+                - filter:
+                    query: '@ocsf.metadata.event_code:(delete* OR remove* OR purge*)'
+                  name: Delete
+                  id: 4
+                - filter:
+                    query: '@ocsf.metadata.event_code:enable*'
+                  name: Enable
+                  id: 8
+                - filter:
+                    query: '@ocsf.metadata.event_code:(revoke* OR disable* OR disconnect* OR adminUnlink*)'
+                  name: Disable
+                  id: 9
+                - filter:
+                    query: '@ocsf.metadata.event_code:*'
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.activity_name
+                id: ocsf.activity_id
+              fallback:
+                values:
+                  ocsf.activity_id: '99'
+                  ocsf.activity_name: Other
+                sources:
+                  ocsf.activity_name:
+                    - ocsf.metadata.event_code
+            - name: ocsf.status_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '@evt.outcome:success OR @data.scan.conclusion:allow'
+                  name: Success
+                  id: 1
+                - filter:
+                    query: '@evt.outcome:failure OR @data.scan.conclusion:block'
+                  name: Failure
+                  id: 2
+                - filter:
+                    query: '*'
+                  name: Unknown
+                  id: 0
+              targets:
+                name: ocsf.status
+                id: ocsf.status_id
+            - name: ocsf.severity_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '*'
+                  name: Informational
+                  id: 1
+              targets:
+                name: ocsf.severity
+                id: ocsf.severity_id
+    - name: OCSF sub pipeline for class User Access Management [3005] (Audit log)
+      type: pipeline
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: '@evt.category:audit @socket_tmp.ocsf_class:3005'
+      processors:
+        - name: Look up fallback privilege from audit `type`
+          type: lookup-processor
+          enabled: true
+          source: type
+          target: socket_tmp.privilege
+          lookupTable: |-
+            transferOwnership,owner
+            setSsoBypassMemberships,ssoBypass
+            setSsoBypassRbacRoles,ssoBypass
+            memberAccessRestricted,organizationAccess
+            memberAccessRevoked,organizationAccess
+            memberAccessReset,organizationAccess
+        - name: Map `payload.newRole`, `payload.role` to `socket_tmp.privilege`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - payload.newRole
+            - payload.role
+          sourceType: attribute
+          target: socket_tmp.privilege
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Move `socket_tmp.privilege` into the `socket_tmp.privileges` array
+          type: array-processor
+          enabled: true
+          operation:
+            source: socket_tmp.privilege
+            target: socket_tmp.privileges
+            preserveSource: false
+            type: append
+        - name: Map `payload.newRoles`, `payload.roles` to `socket_tmp.privileges`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - payload.newRoles
+            - payload.roles
+          sourceType: attribute
+          target: socket_tmp.privileges
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Apply OCSF schema for 3005
+          type: schema-processor
+          enabled: true
+          schema:
+            schemaType: ocsf
+            version: 1.5.0
+            className: User Access Management
+            classUid: 3005
+            extensions: []
+            profiles: []
+          mappers:
+            - name: Map `ocsf.metadata.product.name` to `ocsf.metadata.product.name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.product.name
+              target: ocsf.metadata.product.name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.product.vendor_name` to `ocsf.metadata.product.vendor_name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.product.vendor_name
+              target: ocsf.metadata.product.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.log_name` to `ocsf.metadata.log_name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.log_name
+              target: ocsf.metadata.log_name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.event_code` to `ocsf.metadata.event_code`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.metadata.event_code
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.uid` to `ocsf.metadata.uid`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.uid
+              target: ocsf.metadata.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.original_time` to `ocsf.metadata.original_time`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.original_time
+              target: ocsf.metadata.original_time
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.tenant_uid` to `ocsf.metadata.tenant_uid`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.tenant_uid
+              target: ocsf.metadata.tenant_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.time` to `ocsf.time`
+              type: schema-remapper
+              sources:
+                - ocsf.time
+              target: ocsf.time
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.event_code` to `ocsf.message`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.message
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `usr.email` to `ocsf.actor.user.email_addr`
+              type: schema-remapper
+              sources:
+                - usr.email
+              target: ocsf.actor.user.email_addr
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `usr.email` to `ocsf.actor.user.name`
+              type: schema-remapper
+              sources:
+                - usr.email
+              target: ocsf.actor.user.name
+              preserveSource: true
+              overrideOnConflict: false
+            - name: Map `usr.id` to `ocsf.actor.user.uid`
+              type: schema-remapper
+              sources:
+                - usr.id
+              target: ocsf.actor.user.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `socket_tmp.actor_credential_uid` to `ocsf.actor.user.credential_uid`
+              type: schema-remapper
+              sources:
+                - socket_tmp.actor_credential_uid
+              target: ocsf.actor.user.credential_uid
+              preserveSource: false
+              overrideOnConflict: true
+            - name: Map `network.client.ip` to `ocsf.src_endpoint.ip`
+              type: schema-remapper
+              sources:
+                - network.client.ip
+              target: ocsf.src_endpoint.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `socket_tmp.client_country` to `ocsf.src_endpoint.location.country`
+              type: schema-remapper
+              sources:
+                - socket_tmp.client_country
+              target: ocsf.src_endpoint.location.country
+              preserveSource: false
+              overrideOnConflict: true
+            - name: Map `http.useragent` to `ocsf.http_request.user_agent`
+              type: schema-remapper
+              sources:
+                - http.useragent
+              target: ocsf.http_request.user_agent
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.request.path` to `ocsf.http_request.url.path`
+              type: schema-remapper
+              sources:
+                - payload.request.path
+              target: ocsf.http_request.url.path
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.request.method` to `ocsf.http_request.http_method`
+              type: schema-remapper
+              sources:
+                - payload.request.method
+              target: ocsf.http_request.http_method
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `http.status_code` to `ocsf.status_code`
+              type: schema-remapper
+              sources:
+                - http.status_code
+              target: ocsf.status_code
+              preserveSource: true
+              overrideOnConflict: true
+              targetFormat: string
+            - name: Map `payload.requestId`, `payload.request.id` to `ocsf.metadata.correlation_uid`
+              type: schema-remapper
+              sources:
+                - payload.requestId
+                - payload.request.id
+              target: ocsf.metadata.correlation_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.memberUserId`, `payload.targetUserId`, `payload.resource.id` to `ocsf.user.uid`
+              type: schema-remapper
+              sources:
+                - payload.memberUserId
+                - payload.targetUserId
+                - payload.resource.id
+              target: ocsf.user.uid
+              preserveSource: true
+              overrideOnConflict: true
+              targetFormat: string
+            - name: Map `payload.memberEmail`, `payload.targetUserEmail` to `ocsf.user.email_addr`
+              type: schema-remapper
+              sources:
+                - payload.memberEmail
+                - payload.targetUserEmail
+              target: ocsf.user.email_addr
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.memberEmail`, `payload.targetUserEmail` to `ocsf.user.name`
+              type: schema-remapper
+              sources:
+                - payload.memberEmail
+                - payload.targetUserEmail
+              target: ocsf.user.name
+              preserveSource: true
+              overrideOnConflict: false
+            - name: Map `socket_tmp.privileges` to `ocsf.privileges`
+              type: schema-remapper
+              sources:
+                - socket_tmp.privileges
+              target: ocsf.privileges
+              preserveSource: false
+              overrideOnConflict: true
+            - name: ocsf.activity_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '@ocsf.metadata.event_code:(memberAccessRestricted OR memberAccessRevoked)'
+                  name: Revoke Privileges
+                  id: 2
+                - filter:
+                    query: '@ocsf.metadata.event_code:*'
+                  name: Assign Privileges
+                  id: 1
+              targets:
+                name: ocsf.activity_name
+                id: ocsf.activity_id
+              fallback:
+                values:
+                  ocsf.activity_id: '99'
+                  ocsf.activity_name: Other
+                sources:
+                  ocsf.activity_name:
+                    - ocsf.metadata.event_code
+            - name: ocsf.status_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '@evt.outcome:success OR @data.scan.conclusion:allow'
+                  name: Success
+                  id: 1
+                - filter:
+                    query: '@evt.outcome:failure OR @data.scan.conclusion:block'
+                  name: Failure
+                  id: 2
+                - filter:
+                    query: '*'
+                  name: Unknown
+                  id: 0
+              targets:
+                name: ocsf.status
+                id: ocsf.status_id
+            - name: ocsf.severity_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '*'
+                  name: Informational
+                  id: 1
+              targets:
+                name: ocsf.severity
+                id: ocsf.severity_id
+    - name: Audit log > Group Management [3006] > Self-join target user
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:audit @socket_tmp.ocsf_class:3006 @type:(memberAdded OR joinOrganization) -@payload.memberUserId:* -@payload.targetUserId:* -@payload.resource.id:* -@payload.memberEmail:* -@payload.targetUserEmail:*'
+      processors:
+        - name: Map `payload.userId`, `usr.id` to `socket_tmp.target_user.uid`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - payload.userId
+            - usr.id
+          sourceType: attribute
+          target: socket_tmp.target_user.uid
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+          targetFormat: string
+        - name: Map `usr.email` to `socket_tmp.target_user.email`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - usr.email
+          sourceType: attribute
+          target: socket_tmp.target_user.email
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+    - name: OCSF sub pipeline for class Group Management [3006] (Audit log)
+      type: pipeline
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: '@evt.category:audit @socket_tmp.ocsf_class:3006'
+      processors:
+        - name: Apply OCSF schema for 3006
+          type: schema-processor
+          enabled: true
+          schema:
+            schemaType: ocsf
+            version: 1.5.0
+            className: Group Management
+            classUid: 3006
+            extensions: []
+            profiles: []
+          mappers:
+            - name: Map `ocsf.metadata.product.name` to `ocsf.metadata.product.name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.product.name
+              target: ocsf.metadata.product.name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.product.vendor_name` to `ocsf.metadata.product.vendor_name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.product.vendor_name
+              target: ocsf.metadata.product.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.log_name` to `ocsf.metadata.log_name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.log_name
+              target: ocsf.metadata.log_name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.event_code` to `ocsf.metadata.event_code`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.metadata.event_code
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.uid` to `ocsf.metadata.uid`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.uid
+              target: ocsf.metadata.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.original_time` to `ocsf.metadata.original_time`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.original_time
+              target: ocsf.metadata.original_time
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.tenant_uid` to `ocsf.metadata.tenant_uid`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.tenant_uid
+              target: ocsf.metadata.tenant_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.time` to `ocsf.time`
+              type: schema-remapper
+              sources:
+                - ocsf.time
+              target: ocsf.time
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.event_code` to `ocsf.message`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.message
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `usr.email` to `ocsf.actor.user.email_addr`
+              type: schema-remapper
+              sources:
+                - usr.email
+              target: ocsf.actor.user.email_addr
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `usr.email` to `ocsf.actor.user.name`
+              type: schema-remapper
+              sources:
+                - usr.email
+              target: ocsf.actor.user.name
+              preserveSource: true
+              overrideOnConflict: false
+            - name: Map `usr.id` to `ocsf.actor.user.uid`
+              type: schema-remapper
+              sources:
+                - usr.id
+              target: ocsf.actor.user.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `socket_tmp.actor_credential_uid` to `ocsf.actor.user.credential_uid`
+              type: schema-remapper
+              sources:
+                - socket_tmp.actor_credential_uid
+              target: ocsf.actor.user.credential_uid
+              preserveSource: false
+              overrideOnConflict: true
+            - name: Map `network.client.ip` to `ocsf.src_endpoint.ip`
+              type: schema-remapper
+              sources:
+                - network.client.ip
+              target: ocsf.src_endpoint.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `socket_tmp.client_country` to `ocsf.src_endpoint.location.country`
+              type: schema-remapper
+              sources:
+                - socket_tmp.client_country
+              target: ocsf.src_endpoint.location.country
+              preserveSource: false
+              overrideOnConflict: true
+            - name: Map `http.useragent` to `ocsf.http_request.user_agent`
+              type: schema-remapper
+              sources:
+                - http.useragent
+              target: ocsf.http_request.user_agent
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.request.path` to `ocsf.http_request.url.path`
+              type: schema-remapper
+              sources:
+                - payload.request.path
+              target: ocsf.http_request.url.path
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.request.method` to `ocsf.http_request.http_method`
+              type: schema-remapper
+              sources:
+                - payload.request.method
+              target: ocsf.http_request.http_method
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `http.status_code` to `ocsf.status_code`
+              type: schema-remapper
+              sources:
+                - http.status_code
+              target: ocsf.status_code
+              preserveSource: true
+              overrideOnConflict: true
+              targetFormat: string
+            - name: Map `payload.requestId`, `payload.request.id` to `ocsf.metadata.correlation_uid`
+              type: schema-remapper
+              sources:
+                - payload.requestId
+                - payload.request.id
+              target: ocsf.metadata.correlation_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `organization_id` to `ocsf.group.uid`
+              type: schema-remapper
+              sources:
+                - organization_id
+              target: ocsf.group.uid
+              preserveSource: true
+              overrideOnConflict: true
+              targetFormat: string
+            - name: Map `organization_name` to `ocsf.group.name`
+              type: schema-remapper
+              sources:
+                - organization_name
+              target: ocsf.group.name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.memberUserId`, `payload.targetUserId`, `payload.resource.id`, `socket_tmp.target_user.uid` to `ocsf.user.uid`
+              type: schema-remapper
+              sources:
+                - payload.memberUserId
+                - payload.targetUserId
+                - payload.resource.id
+                - socket_tmp.target_user.uid
+              target: ocsf.user.uid
+              preserveSource: true
+              overrideOnConflict: true
+              targetFormat: string
+            - name: Map `payload.memberEmail`, `payload.targetUserEmail`, `socket_tmp.target_user.email` to `ocsf.user.email_addr`
+              type: schema-remapper
+              sources:
+                - payload.memberEmail
+                - payload.targetUserEmail
+                - socket_tmp.target_user.email
+              target: ocsf.user.email_addr
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.memberEmail`, `payload.targetUserEmail`, `socket_tmp.target_user.email` to `ocsf.user.name`
+              type: schema-remapper
+              sources:
+                - payload.memberEmail
+                - payload.targetUserEmail
+                - socket_tmp.target_user.email
+              target: ocsf.user.name
+              preserveSource: true
+              overrideOnConflict: false
+            - name: ocsf.activity_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '@ocsf.metadata.event_code:(memberAdded OR joinOrganization)'
+                  name: Add User
+                  id: 3
+                - filter:
+                    query: '@ocsf.metadata.event_code:(memberRemoved OR removeMember)'
+                  name: Remove User
+                  id: 4
+                - filter:
+                    query: '@ocsf.metadata.event_code:*'
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.activity_name
+                id: ocsf.activity_id
+              fallback:
+                values:
+                  ocsf.activity_id: '99'
+                  ocsf.activity_name: Other
+                sources:
+                  ocsf.activity_name:
+                    - ocsf.metadata.event_code
+            - name: ocsf.status_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '@evt.outcome:success OR @data.scan.conclusion:allow'
+                  name: Success
+                  id: 1
+                - filter:
+                    query: '@evt.outcome:failure OR @data.scan.conclusion:block'
+                  name: Failure
+                  id: 2
+                - filter:
+                    query: '*'
+                  name: Unknown
+                  id: 0
+              targets:
+                name: ocsf.status
+                id: ocsf.status_id
+            - name: ocsf.severity_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '*'
+                  name: Informational
+                  id: 1
+              targets:
+                name: ocsf.severity
+                id: ocsf.severity_id
+    - name: OCSF sub pipeline for class Web Resource Access Activity [6004] (Audit log)
+      type: pipeline
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: '@evt.category:audit @socket_tmp.ocsf_class:6004'
+      processors:
+        - name: Map `type` to `socket_tmp.web_resource.type`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - type
+          sourceType: attribute
+          target: socket_tmp.web_resource.type
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+          targetFormat: string
+        - name: Map `payload.request.path`, `payload.metadata.surface`, `payload.source` to `socket_tmp.web_resource.name`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - payload.request.path
+            - payload.metadata.surface
+            - payload.source
+          sourceType: attribute
+          target: socket_tmp.web_resource.name
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Move `socket_tmp.web_resource` into the `socket_tmp.web_resources` array
+          type: array-processor
+          enabled: true
+          operation:
+            source: socket_tmp.web_resource
+            target: socket_tmp.web_resources
+            preserveSource: false
+            type: append
+        - name: Apply OCSF schema for 6004
+          type: schema-processor
+          enabled: true
+          schema:
+            schemaType: ocsf
+            version: 1.5.0
+            className: Web Resource Access Activity
+            classUid: 6004
+            extensions: []
+            profiles:
+              - host
+          mappers:
+            - name: Map `ocsf.metadata.product.name` to `ocsf.metadata.product.name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.product.name
+              target: ocsf.metadata.product.name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.product.vendor_name` to `ocsf.metadata.product.vendor_name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.product.vendor_name
+              target: ocsf.metadata.product.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.log_name` to `ocsf.metadata.log_name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.log_name
+              target: ocsf.metadata.log_name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.event_code` to `ocsf.metadata.event_code`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.metadata.event_code
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.uid` to `ocsf.metadata.uid`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.uid
+              target: ocsf.metadata.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.original_time` to `ocsf.metadata.original_time`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.original_time
+              target: ocsf.metadata.original_time
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.tenant_uid` to `ocsf.metadata.tenant_uid`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.tenant_uid
+              target: ocsf.metadata.tenant_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.time` to `ocsf.time`
+              type: schema-remapper
+              sources:
+                - ocsf.time
+              target: ocsf.time
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.event_code` to `ocsf.message`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.message
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `usr.email` to `ocsf.actor.user.email_addr`
+              type: schema-remapper
+              sources:
+                - usr.email
+              target: ocsf.actor.user.email_addr
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `usr.email` to `ocsf.actor.user.name`
+              type: schema-remapper
+              sources:
+                - usr.email
+              target: ocsf.actor.user.name
+              preserveSource: true
+              overrideOnConflict: false
+            - name: Map `usr.id` to `ocsf.actor.user.uid`
+              type: schema-remapper
+              sources:
+                - usr.id
+              target: ocsf.actor.user.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `socket_tmp.actor_credential_uid` to `ocsf.actor.user.credential_uid`
+              type: schema-remapper
+              sources:
+                - socket_tmp.actor_credential_uid
+              target: ocsf.actor.user.credential_uid
+              preserveSource: false
+              overrideOnConflict: true
+            - name: Map `network.client.ip` to `ocsf.src_endpoint.ip`
+              type: schema-remapper
+              sources:
+                - network.client.ip
+              target: ocsf.src_endpoint.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `socket_tmp.client_country` to `ocsf.src_endpoint.location.country`
+              type: schema-remapper
+              sources:
+                - socket_tmp.client_country
+              target: ocsf.src_endpoint.location.country
+              preserveSource: false
+              overrideOnConflict: true
+            - name: Map `http.useragent` to `ocsf.http_request.user_agent`
+              type: schema-remapper
+              sources:
+                - http.useragent
+              target: ocsf.http_request.user_agent
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.request.path` to `ocsf.http_request.url.path`
+              type: schema-remapper
+              sources:
+                - payload.request.path
+              target: ocsf.http_request.url.path
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `payload.request.method` to `ocsf.http_request.http_method`
+              type: schema-remapper
+              sources:
+                - payload.request.method
+              target: ocsf.http_request.http_method
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `http.status_code` to `ocsf.status_code`
+              type: schema-remapper
+              sources:
+                - http.status_code
+              target: ocsf.status_code
+              preserveSource: true
+              overrideOnConflict: true
+              targetFormat: string
+            - name: Map `payload.requestId`, `payload.request.id` to `ocsf.metadata.correlation_uid`
+              type: schema-remapper
+              sources:
+                - payload.requestId
+                - payload.request.id
+              target: ocsf.metadata.correlation_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `socket_tmp.web_resources` to `ocsf.web_resources`
+              type: schema-remapper
+              sources:
+                - socket_tmp.web_resources
+              target: ocsf.web_resources
+              preserveSource: false
+              overrideOnConflict: true
+            - name: ocsf.activity_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '@ocsf.metadata.event_code:*'
+                  name: Access Deny
+                  id: 2
+              targets:
+                name: ocsf.activity_name
+                id: ocsf.activity_id
+            - name: ocsf.status_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '*'
+                  name: Failure
+                  id: 2
+              targets:
+                name: ocsf.status
+                id: ocsf.status_id
+            - name: Map `payload.metadata.reason` to `ocsf.status_detail`
+              type: schema-remapper
+              sources:
+                - payload.metadata.reason
+              target: ocsf.status_detail
+              preserveSource: true
+              overrideOnConflict: true
+            - name: ocsf.severity_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '*'
+                  name: Medium
+                  id: 3
+              targets:
+                name: ocsf.severity
+                id: ocsf.severity_id
+    - name: Organization alerts > Map locations' repositories to `socket_tmp.alert.resources`
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:alerts @socket_tmp.ocsf_class:* -@socket_tmp.ocsf_class:none (@data.alert.locations.repository.id:* OR @data.alert.locations.repository.slug:*)'
+      processors:
+        - name: Map `data.alert.locations` repositories to `socket_tmp.alert.resources`
+          type: array-map-processor
+          enabled: true
+          source: data.alert.locations
+          target: socket_tmp.alert.resources
+          preserveSource: true
+          processors:
+            - type: attribute-remapper
+              name: Map `$sourceElem.repository.id` to `$targetElem.uid`
+              sources:
+                - $sourceElem.repository.id
+              target: $targetElem.uid
+              targetFormat: string
+              preserveSource: true
+              overrideOnConflict: false
+            - type: attribute-remapper
+              name: Map `$sourceElem.repository.slug` to `$targetElem.name`
+              sources:
+                - $sourceElem.repository.slug
+              target: $targetElem.name
+              preserveSource: true
+              overrideOnConflict: false
+            - type: attribute-remapper
+              name: Map `$sourceElem.branch.name` to `$targetElem.data.branch`
+              sources:
+                - $sourceElem.branch.name
+              target: $targetElem.data.branch
+              preserveSource: true
+              overrideOnConflict: false
+            - type: string-builder-processor
+              name: Set `$targetElem.type` to Repository
+              template: Repository
+              target: $targetElem.type
+              replaceMissing: false
+    - name: Organization alerts > Vulnerability Finding [2002] > CVE and EPSS details
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:alerts @socket_tmp.ocsf_class:2002 @data.alert.vulnerability.cveId:*'
+      processors:
+        - name: Map `data.alert.vulnerability.cveId` to `socket_tmp.vuln.cve.uid`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - data.alert.vulnerability.cveId
+          sourceType: attribute
+          target: socket_tmp.vuln.cve.uid
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Map `data.alert.vulnerability.cveTitle` to `socket_tmp.vuln.cve.title`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - data.alert.vulnerability.cveTitle
+          sourceType: attribute
+          target: socket_tmp.vuln.cve.title
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Map `data.alert.vulnerability.epssScore` to `socket_tmp.vuln.cve.epss.score`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - data.alert.vulnerability.epssScore
+          sourceType: attribute
+          target: socket_tmp.vuln.cve.epss.score
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+          targetFormat: string
+        - name: Map `data.alert.vulnerability.epssPercentile` to `socket_tmp.vuln.cve.epss.percentile`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - data.alert.vulnerability.epssPercentile
+          sourceType: attribute
+          target: socket_tmp.vuln.cve.epss.percentile
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+    - name: Organization alerts > Vulnerability Finding [2002] > CVSS vector and score
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:alerts @socket_tmp.ocsf_class:2002 @data.alert.vulnerability.cveId:* @data.alert.vulnerability.cvssScore:* @data.alert.vulnerability.cvssVectorString:(CVSS\:4.0\/* OR CVSS\:3.1\/* OR CVSS\:3.0\/* OR AV\:* OR \(AV\:*)'
+      processors:
+        - name: Determine CVSS version from `data.alert.vulnerability.cvssVectorString`
+          type: category-processor
+          enabled: true
+          categories:
+            - filter:
+                query: '@data.alert.vulnerability.cvssVectorString:CVSS\:4.0\/*'
+              name: '4.0'
+            - filter:
+                query: '@data.alert.vulnerability.cvssVectorString:CVSS\:3.1\/*'
+              name: '3.1'
+            - filter:
+                query: '@data.alert.vulnerability.cvssVectorString:CVSS\:3.0\/*'
+              name: '3.0'
+            - filter:
+                query: '@data.alert.vulnerability.cvssVectorString:(AV\:* OR \(AV\:*)'
+              name: '2.0'
+          target: socket_tmp.cvss.version
+        - name: Map `data.alert.vulnerability.cvssScore` to `socket_tmp.cvss.base_score`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - data.alert.vulnerability.cvssScore
+          sourceType: attribute
+          target: socket_tmp.cvss.base_score
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Map `data.alert.vulnerability.cvssVectorString` to `socket_tmp.cvss.vector_string`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - data.alert.vulnerability.cvssVectorString
+          sourceType: attribute
+          target: socket_tmp.cvss.vector_string
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Move `socket_tmp.cvss` into the `socket_tmp.vuln.cve.cvss` array
+          type: array-processor
+          enabled: true
+          operation:
+            source: socket_tmp.cvss
+            target: socket_tmp.vuln.cve.cvss
+            preserveSource: false
+            type: append
+    - name: Organization alerts > Vulnerability Finding [2002] > Advisory when Socket names no CVE
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:alerts @socket_tmp.ocsf_class:2002 @socket_tmp.alert.advisory_uid:*'
+      processors:
+        - name: Move `socket_tmp.alert.advisory_uid` to `socket_tmp.vuln.advisory.uid`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - socket_tmp.alert.advisory_uid
+          sourceType: attribute
+          target: socket_tmp.vuln.advisory.uid
+          targetType: attribute
+          preserveSource: false
+          overrideOnConflict: true
+        - name: Map `data.alert.title` to `socket_tmp.vuln.advisory.title`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - data.alert.title
+          sourceType: attribute
+          target: socket_tmp.vuln.advisory.title
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Map `data.alert.vulnerability.url` to `socket_tmp.vuln.advisory.src_url`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - data.alert.vulnerability.url
+          sourceType: attribute
+          target: socket_tmp.vuln.advisory.src_url
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+    - name: Organization alerts > Vulnerability Finding [2002] > Affected package
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:alerts @socket_tmp.ocsf_class:2002 @socket_tmp.alert.package.name:* -@socket_tmp.alert.package.name:"" @socket_tmp.alert.package.version:* -@socket_tmp.alert.package.version:""'
+      processors:
+        - name: Map `socket_tmp.alert.package.name` to `socket_tmp.package.name`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - socket_tmp.alert.package.name
+          sourceType: attribute
+          target: socket_tmp.package.name
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Map `socket_tmp.alert.package.version` to `socket_tmp.package.version`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - socket_tmp.alert.package.version
+          sourceType: attribute
+          target: socket_tmp.package.version
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Map `socket_tmp.alert.package.type` to `socket_tmp.package.type`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - socket_tmp.alert.package.type
+          sourceType: attribute
+          target: socket_tmp.package.type
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Map `socket_tmp.alert.purl` to `socket_tmp.package.purl`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - socket_tmp.alert.purl
+          sourceType: attribute
+          target: socket_tmp.package.purl
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Map `data.alert.vulnerability.firstPatchedVersionIdentifier` to `socket_tmp.package.fixed_in_version`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - data.alert.vulnerability.firstPatchedVersionIdentifier
+          sourceType: attribute
+          target: socket_tmp.package.fixed_in_version
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Move `socket_tmp.package` into the `socket_tmp.vuln.affected_packages` array
+          type: array-processor
+          enabled: true
+          operation:
+            source: socket_tmp.package
+            target: socket_tmp.vuln.affected_packages
+            preserveSource: false
+            type: append
+    - name: OCSF sub pipeline for class Vulnerability Finding [2002] (Organization alerts)
+      type: pipeline
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: '@evt.category:alerts @socket_tmp.ocsf_class:2002'
+      processors:
+        - name: Append `data.alert.type` to the `socket_tmp.alert.types` array
+          type: array-processor
+          enabled: true
+          operation:
+            source: data.alert.type
+            target: socket_tmp.alert.types
+            preserveSource: true
+            type: append
+        - name: Map `data.alert.vulnerability.isKev` to `socket_tmp.vuln.is_exploit_available`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - data.alert.vulnerability.isKev
+          sourceType: attribute
+          target: socket_tmp.vuln.is_exploit_available
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Append `data.alert.vulnerability.url` to the `socket_tmp.vuln.references` array
+          type: array-processor
+          enabled: true
+          operation:
+            source: data.alert.vulnerability.url
+            target: socket_tmp.vuln.references
+            preserveSource: true
+            type: append
+        - name: Map `data.alert.title` to `socket_tmp.vuln.title`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - data.alert.title
+          sourceType: attribute
+          target: socket_tmp.vuln.title
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Map `data.alert.severity` to `socket_tmp.vuln.severity`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - data.alert.severity
+          sourceType: attribute
+          target: socket_tmp.vuln.severity
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Move `socket_tmp.vuln` into the `socket_tmp.vulnerabilities` array
+          type: array-processor
+          enabled: true
+          operation:
+            source: socket_tmp.vuln
+            target: socket_tmp.vulnerabilities
+            preserveSource: false
+            type: append
+        - name: Apply OCSF schema for 2002
+          type: schema-processor
+          enabled: true
+          schema:
+            schemaType: ocsf
+            version: 1.5.0
+            className: Vulnerability Finding
+            classUid: 2002
+            extensions: []
+            profiles: []
+          mappers:
+            - name: Map `ocsf.metadata.product.name` to `ocsf.metadata.product.name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.product.name
+              target: ocsf.metadata.product.name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.product.vendor_name` to `ocsf.metadata.product.vendor_name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.product.vendor_name
+              target: ocsf.metadata.product.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.log_name` to `ocsf.metadata.log_name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.log_name
+              target: ocsf.metadata.log_name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.event_code` to `ocsf.metadata.event_code`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.metadata.event_code
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.uid` to `ocsf.metadata.uid`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.uid
+              target: ocsf.metadata.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.original_time` to `ocsf.metadata.original_time`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.original_time
+              target: ocsf.metadata.original_time
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.tenant_uid` to `ocsf.metadata.tenant_uid`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.tenant_uid
+              target: ocsf.metadata.tenant_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.time` to `ocsf.time`
+              type: schema-remapper
+              sources:
+                - ocsf.time
+              target: ocsf.time
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.event_code` to `ocsf.message`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.message
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `data.alert.id` to `ocsf.finding_info.uid`
+              type: schema-remapper
+              sources:
+                - data.alert.id
+              target: ocsf.finding_info.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `eventId` to `ocsf.finding_info.uid_alt`
+              type: schema-remapper
+              sources:
+                - eventId
+              target: ocsf.finding_info.uid_alt
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `data.alert.title` to `ocsf.finding_info.title`
+              type: schema-remapper
+              sources:
+                - data.alert.title
+              target: ocsf.finding_info.title
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `data.alert.description` to `ocsf.finding_info.desc`
+              type: schema-remapper
+              sources:
+                - data.alert.description
+              target: ocsf.finding_info.desc
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `socket_tmp.alert.types` to `ocsf.finding_info.types`
+              type: schema-remapper
+              sources:
+                - socket_tmp.alert.types
+              target: ocsf.finding_info.types
+              preserveSource: false
+              overrideOnConflict: true
+            - name: Map `data.alert.dashboardUrl` to `ocsf.finding_info.src_url`
+              type: schema-remapper
+              sources:
+                - data.alert.dashboardUrl
+              target: ocsf.finding_info.src_url
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `socket_tmp.alert.created_time` to `ocsf.finding_info.created_time`
+              type: schema-remapper
+              sources:
+                - socket_tmp.alert.created_time
+              target: ocsf.finding_info.created_time
+              preserveSource: false
+              overrideOnConflict: true
+            - name: Map `socket_tmp.alert.modified_time` to `ocsf.finding_info.modified_time`
+              type: schema-remapper
+              sources:
+                - socket_tmp.alert.modified_time
+              target: ocsf.finding_info.modified_time
+              preserveSource: false
+              overrideOnConflict: true
+            - name: Map `socket_tmp.alert.resources` to `ocsf.resources`
+              type: schema-remapper
+              sources:
+                - socket_tmp.alert.resources
+              target: ocsf.resources
+              preserveSource: false
+              overrideOnConflict: true
+            - name: ocsf.activity_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '@evt.name:"alert:created"'
+                  name: Create
+                  id: 1
+                - filter:
+                    query: '@evt.name:"alert:updated"'
+                  name: Update
+                  id: 2
+                - filter:
+                    query: '@evt.name:"alert:cleared"'
+                  name: Close
+                  id: 3
+              targets:
+                name: ocsf.activity_name
+                id: ocsf.activity_id
+              fallback:
+                values:
+                  ocsf.activity_id: '99'
+                  ocsf.activity_name: Other
+                sources:
+                  ocsf.activity_name:
+                    - evt.name
+            - name: ocsf.severity_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '@data.alert.severity:low'
+                  name: Low
+                  id: 2
+                - filter:
+                    query: '@data.alert.severity:medium'
+                  name: Medium
+                  id: 3
+                - filter:
+                    query: '@data.alert.severity:high'
+                  name: High
+                  id: 4
+                - filter:
+                    query: '@data.alert.severity:critical'
+                  name: Critical
+                  id: 5
+              targets:
+                name: ocsf.severity
+                id: ocsf.severity_id
+              fallback:
+                values:
+                  ocsf.severity_id: '99'
+                  ocsf.severity: Other
+                sources:
+                  ocsf.severity:
+                    - data.alert.severity
+            - name: ocsf.status_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '@data.alert.status:open'
+                  name: New
+                  id: 1
+                - filter:
+                    query: '@data.alert.status:cleared'
+                  name: Resolved
+                  id: 4
+              targets:
+                name: ocsf.status
+                id: ocsf.status_id
+              fallback:
+                values:
+                  ocsf.status_id: '99'
+                  ocsf.status: Other
+                sources:
+                  ocsf.status:
+                    - data.alert.status
+            - name: Map `socket_tmp.vulnerabilities` to `ocsf.vulnerabilities`
+              type: schema-remapper
+              sources:
+                - socket_tmp.vulnerabilities
+              target: ocsf.vulnerabilities
+              preserveSource: false
+              overrideOnConflict: true
+    - name: Organization alerts > Detection Finding [2004] > Malware names the package
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:alerts @socket_tmp.ocsf_class:2004 @data.alert.type:(malware OR gptMalware) @socket_tmp.alert.purl:*'
+      processors:
+        - name: Map `socket_tmp.alert.purl` to `socket_tmp.malware.name`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - socket_tmp.alert.purl
+          sourceType: attribute
+          target: socket_tmp.malware.name
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Set the OCSF malware classification Other (99)
+          type: string-builder-processor
+          enabled: true
+          template: '99'
+          target: socket_tmp.malware_classification_id
+          replaceMissing: false
+        - name: Cast `socket_tmp.malware_classification_id` to integer
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - socket_tmp.malware_classification_id
+          sourceType: attribute
+          target: socket_tmp.malware_classification_id
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+          targetFormat: integer
+        - name: Move `socket_tmp.malware_classification_id` into the `socket_tmp.malware.classification_ids` array
+          type: array-processor
+          enabled: true
+          operation:
+            source: socket_tmp.malware_classification_id
+            target: socket_tmp.malware.classification_ids
+            preserveSource: false
+            type: append
+        - name: Append `data.alert.type` to the `socket_tmp.malware.classifications` array
+          type: array-processor
+          enabled: true
+          operation:
+            source: data.alert.type
+            target: socket_tmp.malware.classifications
+            preserveSource: true
+            type: append
+        - name: Move `socket_tmp.malware` into the `socket_tmp.malware_list` array
+          type: array-processor
+          enabled: true
+          operation:
+            source: socket_tmp.malware
+            target: socket_tmp.malware_list
+            preserveSource: false
+            type: append
+    - name: OCSF sub pipeline for class Detection Finding [2004] (Organization alerts)
+      type: pipeline
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: '@evt.category:alerts @socket_tmp.ocsf_class:2004'
+      processors:
+        - name: Append `data.alert.type` to the `socket_tmp.alert.types` array
+          type: array-processor
+          enabled: true
+          operation:
+            source: data.alert.type
+            target: socket_tmp.alert.types
+            preserveSource: true
+            type: append
+        - name: Apply OCSF schema for 2004
+          type: schema-processor
+          enabled: true
+          schema:
+            schemaType: ocsf
+            version: 1.5.0
+            className: Detection Finding
+            classUid: 2004
+            extensions: []
+            profiles:
+              - security_control
+          mappers:
+            - name: Map `ocsf.metadata.product.name` to `ocsf.metadata.product.name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.product.name
+              target: ocsf.metadata.product.name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.product.vendor_name` to `ocsf.metadata.product.vendor_name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.product.vendor_name
+              target: ocsf.metadata.product.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.log_name` to `ocsf.metadata.log_name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.log_name
+              target: ocsf.metadata.log_name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.event_code` to `ocsf.metadata.event_code`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.metadata.event_code
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.uid` to `ocsf.metadata.uid`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.uid
+              target: ocsf.metadata.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.original_time` to `ocsf.metadata.original_time`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.original_time
+              target: ocsf.metadata.original_time
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.tenant_uid` to `ocsf.metadata.tenant_uid`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.tenant_uid
+              target: ocsf.metadata.tenant_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.time` to `ocsf.time`
+              type: schema-remapper
+              sources:
+                - ocsf.time
+              target: ocsf.time
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.event_code` to `ocsf.message`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.message
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `data.alert.id` to `ocsf.finding_info.uid`
+              type: schema-remapper
+              sources:
+                - data.alert.id
+              target: ocsf.finding_info.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `eventId` to `ocsf.finding_info.uid_alt`
+              type: schema-remapper
+              sources:
+                - eventId
+              target: ocsf.finding_info.uid_alt
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `data.alert.title` to `ocsf.finding_info.title`
+              type: schema-remapper
+              sources:
+                - data.alert.title
+              target: ocsf.finding_info.title
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `data.alert.description` to `ocsf.finding_info.desc`
+              type: schema-remapper
+              sources:
+                - data.alert.description
+              target: ocsf.finding_info.desc
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `socket_tmp.alert.types` to `ocsf.finding_info.types`
+              type: schema-remapper
+              sources:
+                - socket_tmp.alert.types
+              target: ocsf.finding_info.types
+              preserveSource: false
+              overrideOnConflict: true
+            - name: Map `data.alert.dashboardUrl` to `ocsf.finding_info.src_url`
+              type: schema-remapper
+              sources:
+                - data.alert.dashboardUrl
+              target: ocsf.finding_info.src_url
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `socket_tmp.alert.created_time` to `ocsf.finding_info.created_time`
+              type: schema-remapper
+              sources:
+                - socket_tmp.alert.created_time
+              target: ocsf.finding_info.created_time
+              preserveSource: false
+              overrideOnConflict: true
+            - name: Map `socket_tmp.alert.modified_time` to `ocsf.finding_info.modified_time`
+              type: schema-remapper
+              sources:
+                - socket_tmp.alert.modified_time
+              target: ocsf.finding_info.modified_time
+              preserveSource: false
+              overrideOnConflict: true
+            - name: Map `socket_tmp.alert.resources` to `ocsf.resources`
+              type: schema-remapper
+              sources:
+                - socket_tmp.alert.resources
+              target: ocsf.resources
+              preserveSource: false
+              overrideOnConflict: true
+            - name: ocsf.activity_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '@evt.name:"alert:created"'
+                  name: Create
+                  id: 1
+                - filter:
+                    query: '@evt.name:"alert:updated"'
+                  name: Update
+                  id: 2
+                - filter:
+                    query: '@evt.name:"alert:cleared"'
+                  name: Close
+                  id: 3
+              targets:
+                name: ocsf.activity_name
+                id: ocsf.activity_id
+              fallback:
+                values:
+                  ocsf.activity_id: '99'
+                  ocsf.activity_name: Other
+                sources:
+                  ocsf.activity_name:
+                    - evt.name
+            - name: ocsf.severity_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '@data.alert.severity:low'
+                  name: Low
+                  id: 2
+                - filter:
+                    query: '@data.alert.severity:medium'
+                  name: Medium
+                  id: 3
+                - filter:
+                    query: '@data.alert.severity:high'
+                  name: High
+                  id: 4
+                - filter:
+                    query: '@data.alert.severity:critical'
+                  name: Critical
+                  id: 5
+              targets:
+                name: ocsf.severity
+                id: ocsf.severity_id
+              fallback:
+                values:
+                  ocsf.severity_id: '99'
+                  ocsf.severity: Other
+                sources:
+                  ocsf.severity:
+                    - data.alert.severity
+            - name: ocsf.status_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '@data.alert.status:open'
+                  name: New
+                  id: 1
+                - filter:
+                    query: '@data.alert.status:cleared'
+                  name: Resolved
+                  id: 4
+              targets:
+                name: ocsf.status
+                id: ocsf.status_id
+              fallback:
+                values:
+                  ocsf.status_id: '99'
+                  ocsf.status: Other
+                sources:
+                  ocsf.status:
+                    - data.alert.status
+            - name: Map `socket_tmp.malware_list` to `ocsf.malware`
+              type: schema-remapper
+              sources:
+                - socket_tmp.malware_list
+              target: ocsf.malware
+              preserveSource: false
+              overrideOnConflict: true
+            - name: ocsf.disposition_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '*'
+                  name: Detected
+                  id: 15
+              targets:
+                name: ocsf.disposition
+                id: ocsf.disposition_id
+    - name: Pull request scans > Detection Finding [2004] > The repository as a resource
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:pull-request @socket_tmp.ocsf_class:2004 (@data.repository.id:* OR @data.repository.slug:*)'
+      processors:
+        - name: Map `data.repository.id` to `socket_tmp.pr.resource.uid`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - data.repository.id
+          sourceType: attribute
+          target: socket_tmp.pr.resource.uid
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+          targetFormat: string
+        - name: Map `data.repository.slug` to `socket_tmp.pr.resource.name`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - data.repository.slug
+          sourceType: attribute
+          target: socket_tmp.pr.resource.name
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Set the resource type
+          type: string-builder-processor
+          enabled: true
+          template: Repository
+          target: socket_tmp.pr.resource.type
+          replaceMissing: false
+        - name: Map `data.pullRequest.branch` to `socket_tmp.pr.resource.data.branch`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - data.pullRequest.branch
+          sourceType: attribute
+          target: socket_tmp.pr.resource.data.branch
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Map `data.pullRequest.baseBranch` to `socket_tmp.pr.resource.data.base_branch`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - data.pullRequest.baseBranch
+          sourceType: attribute
+          target: socket_tmp.pr.resource.data.base_branch
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Map `data.pullRequest.id` to `socket_tmp.pr.resource.data.pull_request`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - data.pullRequest.id
+          sourceType: attribute
+          target: socket_tmp.pr.resource.data.pull_request
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Move `socket_tmp.pr.resource` into the `socket_tmp.pr.resources` array
+          type: array-processor
+          enabled: true
+          operation:
+            source: socket_tmp.pr.resource
+            target: socket_tmp.pr.resources
+            preserveSource: false
+            type: append
+    - name: Pull request scans > Detection Finding [2004] > Malware names the first malicious package
+      type: pipeline
+      enabled: true
+      filter:
+        query: '@evt.category:pull-request @socket_tmp.ocsf_class:2004 @socket.pr.malware_purl:*'
+      processors:
+        - name: Map `socket.pr.malware_purl` to `socket_tmp.pr.malware.name`
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - socket.pr.malware_purl
+          sourceType: attribute
+          target: socket_tmp.pr.malware.name
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - name: Set the OCSF malware classification Other (99)
+          type: string-builder-processor
+          enabled: true
+          template: '99'
+          target: socket_tmp.pr.malware_classification_id
+          replaceMissing: false
+        - name: Cast `socket_tmp.pr.malware_classification_id` to integer
+          type: attribute-remapper
+          enabled: true
+          sources:
+            - socket_tmp.pr.malware_classification_id
+          sourceType: attribute
+          target: socket_tmp.pr.malware_classification_id
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+          targetFormat: integer
+        - name: Move `socket_tmp.pr.malware_classification_id` into the `socket_tmp.pr.malware.classification_ids` array
+          type: array-processor
+          enabled: true
+          operation:
+            source: socket_tmp.pr.malware_classification_id
+            target: socket_tmp.pr.malware.classification_ids
+            preserveSource: false
+            type: append
+        - name: Move `socket_tmp.pr.malware_type` into the `socket_tmp.pr.malware.classifications` array
+          type: array-processor
+          enabled: true
+          operation:
+            source: socket_tmp.pr.malware_type
+            target: socket_tmp.pr.malware.classifications
+            preserveSource: false
+            type: append
+        - name: Move `socket_tmp.pr.malware` into the `socket_tmp.pr.malware_list` array
+          type: array-processor
+          enabled: true
+          operation:
+            source: socket_tmp.pr.malware
+            target: socket_tmp.pr.malware_list
+            preserveSource: false
+            type: append
+    - name: OCSF sub pipeline for class Detection Finding [2004] (Pull request scans)
+      type: pipeline
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: '@evt.category:pull-request @socket_tmp.ocsf_class:2004'
+      processors:
+        - name: Apply OCSF schema for 2004
+          type: schema-processor
+          enabled: true
+          schema:
+            schemaType: ocsf
+            version: 1.5.0
+            className: Detection Finding
+            classUid: 2004
+            extensions: []
+            profiles:
+              - security_control
+          mappers:
+            - name: Map `ocsf.metadata.product.name` to `ocsf.metadata.product.name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.product.name
+              target: ocsf.metadata.product.name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.product.vendor_name` to `ocsf.metadata.product.vendor_name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.product.vendor_name
+              target: ocsf.metadata.product.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.log_name` to `ocsf.metadata.log_name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.log_name
+              target: ocsf.metadata.log_name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.event_code` to `ocsf.metadata.event_code`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.metadata.event_code
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.uid` to `ocsf.metadata.uid`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.uid
+              target: ocsf.metadata.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.original_time` to `ocsf.metadata.original_time`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.original_time
+              target: ocsf.metadata.original_time
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.tenant_uid` to `ocsf.metadata.tenant_uid`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.tenant_uid
+              target: ocsf.metadata.tenant_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.time` to `ocsf.time`
+              type: schema-remapper
+              sources:
+                - ocsf.time
+              target: ocsf.time
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.event_code` to `ocsf.message`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.message
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `data.scan.diffScanId` to `ocsf.finding_info.uid`
+              type: schema-remapper
+              sources:
+                - data.scan.diffScanId
+              target: ocsf.finding_info.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `eventId` to `ocsf.finding_info.uid_alt`
+              type: schema-remapper
+              sources:
+                - eventId
+              target: ocsf.finding_info.uid_alt
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `data.pullRequest.title` to `ocsf.finding_info.title`
+              type: schema-remapper
+              sources:
+                - data.pullRequest.title
+              target: ocsf.finding_info.title
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `data.scan.dashboardUrl` to `ocsf.finding_info.src_url`
+              type: schema-remapper
+              sources:
+                - data.scan.dashboardUrl
+              target: ocsf.finding_info.src_url
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `socket_tmp.time` to `ocsf.finding_info.created_time`
+              type: schema-remapper
+              sources:
+                - socket_tmp.time
+              target: ocsf.finding_info.created_time
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `socket_tmp.pr.resources` to `ocsf.resources`
+              type: schema-remapper
+              sources:
+                - socket_tmp.pr.resources
+              target: ocsf.resources
+              preserveSource: false
+              overrideOnConflict: true
+            - name: Map `socket_tmp.pr.malware_list` to `ocsf.malware`
+              type: schema-remapper
+              sources:
+                - socket_tmp.pr.malware_list
+              target: ocsf.malware
+              preserveSource: false
+              overrideOnConflict: true
+            - name: Map `socket.pr.new_alert_count` to `ocsf.count`
+              type: schema-remapper
+              sources:
+                - socket.pr.new_alert_count
+              target: ocsf.count
+              preserveSource: true
+              overrideOnConflict: true
+            - name: ocsf.activity_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '*'
+                  name: Create
+                  id: 1
+              targets:
+                name: ocsf.activity_name
+                id: ocsf.activity_id
+            - name: ocsf.severity_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '@data.scan.conclusion:block'
+                  name: High
+                  id: 4
+                - filter:
+                    query: '*'
+                  name: Low
+                  id: 2
+              targets:
+                name: ocsf.severity
+                id: ocsf.severity_id
+            - name: ocsf.disposition_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '@data.scan.conclusion:block'
+                  name: Blocked
+                  id: 2
+                - filter:
+                    query: '*'
+                  name: Allowed
+                  id: 1
+              targets:
+                name: ocsf.disposition
+                id: ocsf.disposition_id
+            - name: ocsf.status_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '*'
+                  name: New
+                  id: 1
+              targets:
+                name: ocsf.status
+                id: ocsf.status_id
+    - name: OCSF sub pipeline for class Base Event [0]
+      type: pipeline
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: '@socket_tmp.ocsf_class:0'
+      processors:
+        - name: Apply OCSF schema for 0
+          type: schema-processor
+          enabled: true
+          schema:
+            schemaType: ocsf
+            version: 1.5.0
+            className: Base Event
+            classUid: 0
+            extensions: []
+            profiles:
+              - host
+          mappers:
+            - name: Map `ocsf.metadata.product.name` to `ocsf.metadata.product.name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.product.name
+              target: ocsf.metadata.product.name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.product.vendor_name` to `ocsf.metadata.product.vendor_name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.product.vendor_name
+              target: ocsf.metadata.product.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.log_name` to `ocsf.metadata.log_name`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.log_name
+              target: ocsf.metadata.log_name
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.event_code` to `ocsf.metadata.event_code`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.metadata.event_code
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.uid` to `ocsf.metadata.uid`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.uid
+              target: ocsf.metadata.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.original_time` to `ocsf.metadata.original_time`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.original_time
+              target: ocsf.metadata.original_time
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.tenant_uid` to `ocsf.metadata.tenant_uid`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.tenant_uid
+              target: ocsf.metadata.tenant_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.time` to `ocsf.time`
+              type: schema-remapper
+              sources:
+                - ocsf.time
+              target: ocsf.time
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `ocsf.metadata.event_code` to `ocsf.message`
+              type: schema-remapper
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.message
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `usr.email` to `ocsf.actor.user.email_addr`
+              type: schema-remapper
+              sources:
+                - usr.email
+              target: ocsf.actor.user.email_addr
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `usr.email` to `ocsf.actor.user.name`
+              type: schema-remapper
+              sources:
+                - usr.email
+              target: ocsf.actor.user.name
+              preserveSource: true
+              overrideOnConflict: false
+            - name: Map `usr.id` to `ocsf.actor.user.uid`
+              type: schema-remapper
+              sources:
+                - usr.id
+              target: ocsf.actor.user.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: Map `socket_tmp.actor_credential_uid` to `ocsf.actor.user.credential_uid`
+              type: schema-remapper
+              sources:
+                - socket_tmp.actor_credential_uid
+              target: ocsf.actor.user.credential_uid
+              preserveSource: false
+              overrideOnConflict: true
+            - name: Map `usr.name` to `ocsf.actor.user.name`
+              type: schema-remapper
+              sources:
+                - usr.name
+              target: ocsf.actor.user.name
+              preserveSource: true
+              overrideOnConflict: false
+            - name: Map `http.status_code` to `ocsf.status_code`
+              type: schema-remapper
+              sources:
+                - http.status_code
+              target: ocsf.status_code
+              preserveSource: true
+              overrideOnConflict: true
+              targetFormat: string
+            - name: Map `payload.requestId`, `payload.request.id` to `ocsf.metadata.correlation_uid`
+              type: schema-remapper
+              sources:
+                - payload.requestId
+                - payload.request.id
+              target: ocsf.metadata.correlation_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - name: ocsf.activity_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '@ocsf.metadata.event_code:*'
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.activity_name
+                id: ocsf.activity_id
+              fallback:
+                values:
+                  ocsf.activity_id: '99'
+                  ocsf.activity_name: Other
+                sources:
+                  ocsf.activity_name:
+                    - ocsf.metadata.event_code
+            - name: ocsf.status_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '@evt.outcome:success OR @data.scan.conclusion:allow'
+                  name: Success
+                  id: 1
+                - filter:
+                    query: '@evt.outcome:failure OR @data.scan.conclusion:block'
+                  name: Failure
+                  id: 2
+                - filter:
+                    query: '*'
+                  name: Unknown
+                  id: 0
+              targets:
+                name: ocsf.status
+                id: ocsf.status_id
+            - name: ocsf.severity_id
+              type: schema-category-mapper
+              categories:
+                - filter:
+                    query: '*'
+                  name: Informational
+                  id: 1
+              targets:
+                name: ocsf.severity
+                id: ocsf.severity_id
+    - name: Compute the OCSF type from the class and activity
+      type: arithmetic-processor
+      enabled: true
+      expression: ocsf.class_uid * 100 + ocsf.activity_id
+      target: socket_tmp.type_uid
+      replaceMissing: false
+    - name: Move `socket_tmp.type_uid` to `ocsf.type_uid` as an integer
+      type: attribute-remapper
+      enabled: true
+      sources:
+        - socket_tmp.type_uid
+      sourceType: attribute
+      target: ocsf.type_uid
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: true
+      targetFormat: integer
+    - name: Remove the working attributes under `socket_tmp`
+      type: exclude-attribute
+      enabled: true
+      attributeToExclude: socket_tmp

@@ -1,0 +1,6 @@
+provides:
+  - id: socket-audit-logs
+    always_on: true
+    granular: true
+    data_type: logs
+    direction: inbound
