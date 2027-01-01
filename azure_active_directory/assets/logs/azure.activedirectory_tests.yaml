@@ -1438,3 +1438,82 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1586331653169
+  - sample: |-
+      {
+        "resourceId" : "/tenants/4d3bac44-0230-4732-9e70-cc00736f0a97/providers/Microsoft.aadiam",
+        "level" : "Informational",
+        "operationName" : "Export",
+        "resultSignature" : "None",
+        "operationVersion" : "1.0",
+        "tenantId" : "4d3bac44-0230-4732-9e70-cc00736f0a97",
+        "correlationId" : "a1b2c3d4-0230-4732-9e70-cc00736f0a97",
+        "resultDescription" : "User provisioned successfully",
+        "time" : "12/16/2026 3:54:14 PM",
+        "category" : "ProvisioningLogs",
+        "durationMs" : 123,
+        "properties" : {
+          "activityDateTime" : "2026-12-16T15:54:14.736646Z",
+          "result" : "success",
+          "id" : "prov-a1b2c3d4-0230-4732-9e70-cc00736f0a97",
+          "initiatedBy" : {
+            "app" : {
+              "displayName" : "Azure AD Provisioning Service"
+            }
+          }
+        }
+      }
+    result:
+      custom:
+        category: "ProvisioningLogs"
+        correlationId: "a1b2c3d4-0230-4732-9e70-cc00736f0a97"
+        duration: 1.23E8
+        durationMs: 123
+        evt:
+          category: "ProvisioningLogs"
+          name: "Export"
+          outcome: "success"
+        level: "Informational"
+        ocsf:
+          activity_id: 99
+          actor:
+            user:
+              name: "Azure AD Provisioning Service"
+              type_id: 99
+          category_name: "Uncategorized"
+          category_uid: 0
+          class_name: "Base Event"
+          class_uid: 0
+          metadata:
+            event_code: "Export"
+            log_name: "ProvisioningLogs"
+            product:
+              name: "Entra ID"
+              vendor_name: "Microsoft"
+            profiles:
+              - "host"
+            uid: "prov-a1b2c3d4-0230-4732-9e70-cc00736f0a97"
+            version: "1.5.0"
+          severity: "Informational"
+          severity_id: 1
+          status_code: "success"
+          time: 1797436454736
+          type_uid: 99
+        operationName: "Export"
+        operationVersion: "1.0"
+        properties:
+          activityDateTime: "2026-12-16T15:54:14.736646Z"
+          id: "prov-a1b2c3d4-0230-4732-9e70-cc00736f0a97"
+          initiatedBy:
+            app:
+              displayName: "Azure AD Provisioning Service"
+          result: "success"
+        resourceId: "/tenants/4d3bac44-0230-4732-9e70-cc00736f0a97/providers/Microsoft.aadiam"
+        resultSignature: "None"
+        tenantId: "4d3bac44-0230-4732-9e70-cc00736f0a97"
+        time: "12/16/2026 3:54:14 PM"
+        title: "'Export' resulted in success initiated by  Azure AD Provisioning Service"
+      message: "User provisioned successfully"
+      status: "info"
+      tags:
+        - "source:LOGS_SOURCE"
+      timestamp: 1797436454736

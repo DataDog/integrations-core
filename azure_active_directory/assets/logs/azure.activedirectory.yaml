@@ -468,6 +468,7 @@ pipeline:
             - "2025-05-01T12:15:39.0434+00:00"
             - "2025-05-01T12:15:39.4+00:00"
             - "2023-03-15T16:33:50+00:00"
+            - "12/8/2026 6:28:07 PM"
           grok:
             supportRules: ""
             matchRules: |
@@ -481,6 +482,7 @@ pipeline:
               parsing_time_7 %{date("yyyy-MM-dd'T'HH:mm:ss.SS'+00:00'"):ocsf.time}
               parsing_time_8 %{date("yyyy-MM-dd'T'HH:mm:ss.S'+00:00'"):ocsf.time}
               parsing_time_9 %{date("yyyy-MM-dd'T'HH:mm:ss'+00:00'"):ocsf.time}
+              parsing_time_10 %{date("M/d/yyyy h:mm:ss a"):ocsf.time}
         - type: attribute-remapper
           name: Map `operationName` to `ocsf.metadata.event_code`
           enabled: true
@@ -2130,9 +2132,10 @@ pipeline:
           target: ocsf.activity_id
           replaceMissing: false
         - type: attribute-remapper
-          name: Map `time` to `ocsf.time`
+          name: Map `properties.activityDateTime`, `time` to `ocsf.time`
           enabled: true
           sources:
+            - properties.activityDateTime
             - time
           sourceType: attribute
           target: ocsf.time
@@ -2148,20 +2151,21 @@ pipeline:
             - "2025-05-01T12:15:39.04347433Z"
             - "2025-05-01T12:15:39.0434743Z"
             - "2025-05-01T12:15:39.04Z"
-            - "2025-05-01T12:15:39.4Z"
+            - "12/8/2026 6:28:07 PM"
           grok:
             supportRules: ""
             matchRules: |
-              parsing_time %{date("yyyy-MM-dd'T'HH:mm:ss.SSSSSSSSSZ"):ocsf.time}
-              parsing_time_1 %{date("yyyy-MM-dd'T'HH:mm:ss.SSSSSSSSZ"):ocsf.time}
-              parsing_time_2 %{date("yyyy-MM-dd'T'HH:mm:ss.SSSSSSSZ"):ocsf.time}
-              parsing_time_3 %{date("yyyy-MM-dd'T'HH:mm:ss.SSSSSSZ"):ocsf.time}
-              parsing_time_4 %{date("yyyy-MM-dd'T'HH:mm:ss.SSSSSZ"):ocsf.time}
-              parsing_time_5 %{date("yyyy-MM-dd'T'HH:mm:ss.SSSSZ"):ocsf.time}
-              parsing_time_6 %{date("yyyy-MM-dd'T'HH:mm:ss.SSSZ"):ocsf.time}
-              parsing_time_7 %{date("yyyy-MM-dd'T'HH:mm:ss.SSZ"):ocsf.time}
-              parsing_time_8 %{date("yyyy-MM-dd'T'HH:mm:ss.SZ"):ocsf.time}
-              parsing_time_9 %{date("yyyy-MM-dd'T'HH:mm:ssZ"):ocsf.time}
+              parsing_time %{date("yyyy-MM-dd'T'HH:mm:ss.SSSSSSSSSZZ"):ocsf.time}
+              parsing_time_1 %{date("yyyy-MM-dd'T'HH:mm:ss.SSSSSSSSZZ"):ocsf.time}
+              parsing_time_2 %{date("yyyy-MM-dd'T'HH:mm:ss.SSSSSSSZZ"):ocsf.time}
+              parsing_time_3 %{date("yyyy-MM-dd'T'HH:mm:ss.SSSSSSZZ"):ocsf.time}
+              parsing_time_4 %{date("yyyy-MM-dd'T'HH:mm:ss.SSSSSZZ"):ocsf.time}
+              parsing_time_5 %{date("yyyy-MM-dd'T'HH:mm:ss.SSSSZZ"):ocsf.time}
+              parsing_time_6 %{date("yyyy-MM-dd'T'HH:mm:ss.SSSZZ"):ocsf.time}
+              parsing_time_7 %{date("yyyy-MM-dd'T'HH:mm:ss.SSZZ"):ocsf.time}
+              parsing_time_8 %{date("yyyy-MM-dd'T'HH:mm:ss.SZZ"):ocsf.time}
+              parsing_time_9 %{date("yyyy-MM-dd'T'HH:mm:ssZZ"):ocsf.time}
+              parsing_time_10 %{date("M/d/yyyy h:mm:ss a"):ocsf.time}
         - type: string-builder-processor
           name: Add OCSF profiles
           enabled: true
