@@ -223,7 +223,7 @@ def test_start_uses_selected_image_rbac_config_and_local_packages(
         local_base.name,
         f'{TEST_NAMESPACE}/{TEST_POD}:/home/datadog_checks_base',
     )
-    find_exec_command(
+    install_index = find_exec_command(
         calls,
         [
             '/opt/datadog-agent/embedded/bin/python3',
@@ -235,12 +235,12 @@ def test_start_uses_selected_image_rbac_config_and_local_packages(
             '/home/datadog_checks_base[kube]',
         ],
     )
-    find_copy_command(
+    config_copy_index = find_copy_command(
         calls,
         config_file.name,
         f'{TEST_NAMESPACE}/{TEST_POD}:/etc/datadog-agent/conf.d/velero.d/conf.yaml',
     )
-    find_copy_command(
+    auto_conf_copy_index = find_copy_command(
         calls,
         auto_conf.name,
         f'{TEST_NAMESPACE}/{TEST_POD}:/etc/datadog-agent/conf.d/velero.d/auto_conf.yaml',
@@ -250,6 +250,7 @@ def test_start_uses_selected_image_rbac_config_and_local_packages(
     prepared_indices = exec_command_indices(calls, ['test', '-f', TEST_PREPARED_MARKER])
     assert len(prepared_indices) == 1
     assert start_index < post_install_index < marker_index < agent_ready_index < prepared_indices[0]
+    assert max(install_index, config_copy_index, auto_conf_copy_index) < marker_index
     assert metadata['kubernetes']['local_packages'] == {
         str(local_base): '[kube]',
         str(integration): '[deps]',
@@ -313,32 +314,25 @@ def test_container_command_given_unprepared_container_waits_before_image_entrypo
     assert stdout == b'started\n'
 
 
-def test_start_given_agent_exit_during_startup_reports_previous_logs(agent, run_command):
-    respond = run_command.side_effect
-
-    def run(command, **kwargs):
-        # The Agent exited, so its replacement container has neither a running Agent nor the marker.
-        if command[-2:] == ['agent', 'status'] or command[-3:] == ['test', '-f', TEST_PREPARED_MARKER]:
-            return subprocess.CompletedProcess(command, 1)
-        return respond(command, **kwargs)
-
-    run_command.side_effect = run
-
-    with pytest.raises(RuntimeError, match='may have restarted'):
-        agent.start(agent_build='', local_packages={}, env_vars={})
-
-    assert '--previous' in command_calls(run_command)[-1]
-
-
-def test_start_given_agent_exit_before_container_replacement_reports_current_logs(agent, run_command):
-    respond = run_command.side_effect
-
-    def run(command, **kwargs):
+@pytest.mark.parametrize(
+    ('previous_logs_returncode', 'expected_requests'),
+    [
+        pytest.param(0, ['previous'], id='container_replaced'),
         # The exited container is still the current one, so it has no previous logs yet.
+        pytest.param(1, ['previous', 'current'], id='container_not_replaced_yet'),
+    ],
+)
+def test_start_given_agent_exit_during_startup_reports_exited_container_logs(
+    agent, run_command, previous_logs_returncode, expected_requests
+):
+    respond = run_command.side_effect
+
+    def run(command, **kwargs):
+        # The Agent exited, so there is neither a running Agent nor a marker.
         if command[-2:] == ['agent', 'status'] or command[-3:] == ['test', '-f', TEST_PREPARED_MARKER]:
             return subprocess.CompletedProcess(command, 1)
         if '--previous' in command:
-            return subprocess.CompletedProcess(command, 1)
+            return subprocess.CompletedProcess(command, previous_logs_returncode)
         return respond(command, **kwargs)
 
     run_command.side_effect = run
@@ -346,9 +340,31 @@ def test_start_given_agent_exit_before_container_replacement_reports_current_log
     with pytest.raises(RuntimeError, match='may have restarted'):
         agent.start(agent_build='', local_packages={}, env_vars={})
 
-    last_command = command_calls(run_command)[-1]
-    assert 'logs' in last_command
-    assert '--previous' not in last_command
+    log_requests = [
+        'previous' if '--previous' in command else 'current'
+        for command in command_calls(run_command)
+        if 'logs' in command
+    ]
+    assert log_requests == expected_requests
+
+
+def test_start_given_image_config_discards_it_before_agent_starts(agent, run_command):
+    agent.start(agent_build='', local_packages={}, env_vars={})
+
+    calls = command_calls(run_command)
+    # The image's startup copies `/conf.d` over the configuration that ddev installed.
+    discard_index = find_exec_command(
+        calls, ['rm', '-f', '/conf.d/velero.d/conf.yaml', '/conf.d/velero.d/auto_conf.yaml']
+    )
+    assert discard_index < find_exec_command(calls, ['touch', TEST_PREPARED_MARKER])
+
+
+def test_start_given_no_fixture_auto_conf_keeps_image_auto_conf(agent, metadata, run_command):
+    del metadata['kubernetes']['auto_conf']
+
+    agent.start(agent_build='', local_packages={}, env_vars={})
+
+    find_exec_command(command_calls(run_command), ['rm', '-f', '/conf.d/velero.d/conf.yaml'])
 
 
 def test_rejects_non_kind_context_before_inspecting_cluster(agent, app, mocker):

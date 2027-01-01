@@ -127,7 +127,9 @@ one Agent in the fixed `ddev-agent` namespace with fixed cluster-scoped RBAC nam
 
 The backend installs local packages and configuration before it runs the image's entrypoint, so the Agent starts once
 under the image's default process supervisor. `ddev env reload` replaces the Agent pod and prepares the new one, which
-includes reinstalling local packages and running `start_commands` and `post_install_commands` again.
+includes reinstalling local packages and running `start_commands` and `post_install_commands` again. With the default
+`Always` pull policy, the new pod also resolves the image tag again, so a reload can pick up a newer build of a mutable
+tag. Select the image by digest to compare test runs against the same build.
 
 The backend replaces the image's startup command and always runs `/bin/entrypoint.sh`. A custom Agent image that starts
 through its own wrapper script skips that wrapper, so put any extra setup in the image itself or in `start_commands`.

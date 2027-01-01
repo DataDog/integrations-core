@@ -1,0 +1,1 @@
+Start the Kubernetes E2E Agent without relying on the image's process supervisor. The backend now always runs `/bin/entrypoint.sh`, so custom Agent images must provide it, and their own startup command is ignored.

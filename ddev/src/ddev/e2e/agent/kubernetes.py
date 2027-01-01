@@ -329,6 +329,14 @@ class KubernetesAgent(AgentInterface):
         self._exec(['mkdir', '-p', self._config_dir])
         self._copy_file(auto_conf, f'{self._config_dir}/auto_conf.yaml')
 
+    def _discard_image_config(self) -> None:
+        # The image's startup copies `/conf.d` over the Agent's configuration, after ddev has written its own.
+        image_config_dir = f'/conf.d/{self.integration.name}.d'
+        files = [f'{image_config_dir}/conf.yaml']
+        if self._kubernetes_metadata.get('auto_conf') is not None:
+            files.append(f'{image_config_dir}/auto_conf.yaml')
+        self._exec(['rm', '-f', *files])
+
     def _remember_local_packages(self, local_packages: dict[Path, str]) -> None:
         self._kubernetes_metadata[LOCAL_PACKAGES_METADATA] = {
             str(local_package): features for local_package, features in local_packages.items()
@@ -409,6 +417,7 @@ class KubernetesAgent(AgentInterface):
         self._sync_local_packages(install=True)
         self._sync_config()
         self._sync_auto_conf()
+        self._discard_image_config()
         self._run_metadata_commands('post_install_commands')
         # The container command starts the Agent once this file exists.
         self._exec(['touch', PREPARED_MARKER])
