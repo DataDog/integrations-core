@@ -10,6 +10,7 @@ HEALTH_METRICS = ["nutanix.health.up"]
 HOST_STORAGE_METRICS: frozenset[str] = frozenset(f"nutanix.{HOST_STATS_METRICS[k]}" for k in HOST_STORAGE_STAT_KEYS)
 
 ALERT_METRICS_OPTIONAL = [
+    "nutanix.alert.age",
     "nutanix.alert.open",
     "nutanix.alert.acknowledged",
     "nutanix.alert.resolved",

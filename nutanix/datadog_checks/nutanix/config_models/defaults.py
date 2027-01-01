@@ -120,6 +120,10 @@ def instance_request_size():
     return 16
 
 
+def instance_resolve_unknown_vm_clusters():
+    return False
+
+
 def instance_skip_proxy():
     return False
 

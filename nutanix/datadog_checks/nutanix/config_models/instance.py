@@ -12,7 +12,7 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import Any, Optional
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from typing_extensions import Literal
 
 from datadog_checks.base.utils.functions import identity
@@ -104,6 +104,7 @@ class InstanceConfig(BaseModel):
     log_requests: Optional[bool] = None
     metric_patterns: Optional[MetricPatterns] = None
     min_collection_interval: Optional[float] = None
+    min_task_age_seconds: Optional[int] = Field(None, ge=1)
     ntlm_domain: Optional[str] = None
     page_limit: Optional[int] = None
     password: Optional[str] = None
@@ -119,6 +120,7 @@ class InstanceConfig(BaseModel):
     proxy: Optional[Proxy] = None
     read_timeout: Optional[float] = None
     request_size: Optional[float] = None
+    resolve_unknown_vm_clusters: Optional[bool] = None
     resource_filters: Optional[tuple[ResourceFilter, ...]] = None
     service: Optional[str] = None
     skip_proxy: Optional[bool] = None

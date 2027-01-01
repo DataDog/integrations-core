@@ -17,64 +17,6 @@ pytestmark = [pytest.mark.unit]
 MOCK_TASK_DATETIME = datetime.fromisoformat("2026-01-02T15:00:00.000000Z")
 
 
-EXPECTED_TASKS = [
-    {
-        'alert_type': 'success',
-        'event_type': 'nutanix',
-        'msg_text': 'Collect logs (Progress: 100%)',
-        'msg_title': 'Task: LogCollectionFromPC',
-        'source_type_name': 'nutanix',
-        'tags': [
-            'nutanix',
-            'prism_central:10.0.0.197',
-            'ntnx_task_status:SUCCEEDED',
-            'ntnx_cluster_name:datadog-nutanix-dev',
-            'ntnx_owner_name:dd_agent',
-            'ntnx_entity_type:clustermgmt:config:cluster',
-            'ntnx_entity_name:datadog-nutanix-dev',
-            'ntnx_type:task',
-        ],
-        'timestamp': 1767366849,
-    },
-    {
-        'alert_type': 'success',
-        'event_type': 'nutanix',
-        'msg_text': 'Collect logs (Progress: 100%)',
-        'msg_title': 'Task: LogCollectionWithDownloadLink',
-        'source_type_name': 'nutanix',
-        'tags': [
-            'nutanix',
-            'prism_central:10.0.0.197',
-            'ntnx_task_status:SUCCEEDED',
-            'ntnx_cluster_name:datadog-nutanix-dev',
-            'ntnx_owner_name:System',
-            'ntnx_entity_type:clustermgmt:config:cluster',
-            'ntnx_entity_name:datadog-nutanix-dev',
-            'ntnx_type:task',
-        ],
-        'timestamp': 1767366849,
-    },
-    {
-        'alert_type': 'success',
-        'event_type': 'nutanix',
-        'msg_text': 'Update the VM (Progress: 100%)',
-        'msg_title': 'Task: update_vm_intentful',
-        'source_type_name': 'nutanix',
-        'tags': [
-            'nutanix',
-            'prism_central:10.0.0.197',
-            'ntnx_task_status:SUCCEEDED',
-            'ntnx_cluster_name:datadog-nutanix-dev',
-            'ntnx_owner_name:admin',
-            'ntnx_entity_type:vmm:ahv:config:vm',
-            'ntnx_entity_name:ubuntu-vm',
-            'ntnx_type:task',
-        ],
-        'timestamp': 1767962394,
-    },
-]
-
-
 @mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
 def test_tasks_collection(get_current_datetime, dd_run_check, aggregator, mock_instance, mock_http_get):
     """Test that tasks are collected and have proper structure."""
@@ -261,8 +203,66 @@ def test_task_with_alert_entity_includes_alert_message(
     task = next(t for t in resolve_tasks if "VM CPU Usage" in t["msg_text"])
 
     assert task["msg_title"] == "Task: RESOLVE"
-    assert "Resolve (Progress: 100%)" in task["msg_text"]
+    summary, details, alerts = task["msg_text"].split("\n\n")
+    assert summary == "Resolve (Progress: 100%)"
+    assert details.startswith("Task ID: ")
+    assert alerts.startswith("Affected alerts:\n- ")
     assert (
-        'NTNX-10-0-0-165-PCVM-1767014640 - VM CPU Usage for "NTNX-10-0-0-165-PCVM-1767014640" (entity type: vm).'
-        in task["msg_text"]
+        '- NTNX-10-0-0-165-PCVM-1767014640 - VM CPU Usage for "NTNX-10-0-0-165-PCVM-1767014640" (entity type: vm).'
+        in alerts
     )
+
+
+@pytest.mark.parametrize(
+    "task, expected_msg_text",
+    [
+        pytest.param(
+            {
+                "extId": "ZXJnb24=:5770c7a6-4511-4fb3-ad76-b8a4f281664e",
+                "operation": "update_vm_intentful",
+                "operationDescription": "Update the VM",
+                "status": "SUCCEEDED",
+                "progressPercentage": 100,
+                "createdTime": "2026-03-03T17:44:31.404551Z",
+                "startedTime": "2026-03-03T17:44:31.586055Z",
+                "completedTime": "2026-03-03T17:44:34.422521Z",
+                "lastUpdatedTime": "2026-03-03T17:44:34.42252Z",
+            },
+            "Update the VM (Progress: 100%)\n\n"
+            "Task ID: ZXJnb24=:5770c7a6-4511-4fb3-ad76-b8a4f281664e\n"
+            "Created: 2026-03-03T17:44:31.404551Z\n"
+            "Started: 2026-03-03T17:44:31.586055Z\n"
+            "Completed: 2026-03-03T17:44:34.422521Z\n"
+            "Last updated: 2026-03-03T17:44:34.42252Z",
+            id="completed",
+        ),
+        pytest.param(
+            {
+                "extId": "ZXJnb24=:9c1d7e42-3b8a-4f6e-a2d5-6e0b8f1c4a37",
+                "operation": "kVmMigrate",
+                "operationDescription": "Migrate VM",
+                "status": "QUEUED",
+                "progressPercentage": 0,
+                "createdTime": "2026-03-03T17:50:00.000000Z",
+                "lastUpdatedTime": "2026-03-03T17:50:00.000000Z",
+            },
+            "Migrate VM (Progress: 0%)\n\n"
+            "Task ID: ZXJnb24=:9c1d7e42-3b8a-4f6e-a2d5-6e0b8f1c4a37\n"
+            "Created: 2026-03-03T17:50:00.000000Z\n"
+            "Last updated: 2026-03-03T17:50:00.000000Z",
+            id="queued",
+        ),
+    ],
+)
+def test_task_event_message_includes_id_progress_and_timing(
+    dd_run_check, aggregator, mock_instance, mock_http_get, task, expected_msg_text
+):
+    """Task events carry the ID, progress, and timestamps Prism Central reports, leaving out unset ones."""
+    check = NutanixCheck('nutanix', {}, [mock_instance])
+    dd_run_check(check)
+    aggregator.reset()
+
+    check.activity_monitor._process_task(task)
+
+    (event,) = aggregator.events
+    assert event["msg_text"] == expected_msg_text

@@ -176,6 +176,25 @@ instances:
     #
     # collect_tasks: true
 
+    ## @param min_task_age_seconds - integer - optional
+    ## Optional minimum age, in seconds, before a queued, running or canceling task
+    ## is reported in the `nutanix.task.age` metric. Lowers the number of per-task series during
+    ## bulk operations, where many short tasks are in flight at once.
+    ## When unset, every such task is reported. Requires `collect_tasks`.
+    #
+    # min_task_age_seconds: <MIN_TASK_AGE_SECONDS>
+
+    ## @param resolve_unknown_vm_clusters - boolean - optional - default: false
+    ## Whether to look up VMs by ID to find the cluster of a task whose `clusterExtIds` is empty.
+    ## Prism Central can leave `clusterExtIds` empty until a task finishes; the cluster is then taken
+    ## from the affected VM. When that VM is missing from the VMs listed during this run (for example
+    ## a VM on a filtered cluster or host, a hostless VM with `batch_vm_collection` disabled, or a
+    ## failed VM listing), it is fetched by ID to resolve its cluster for the `ntnx_cluster_name` tag
+    ## and cluster `resource_filters`. Costs one API call per distinct unresolved VM per run.
+    ## Default is false.
+    #
+    # resolve_unknown_vm_clusters: false
+
     ## @param collect_audits - boolean - optional - default: true
     ## Whether to collect audit logs from Prism Central.
     ## Default is true.
