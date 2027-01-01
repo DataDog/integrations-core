@@ -1,0 +1,1 @@
+Raise the minimum `datadog-checks-base` version to 37.40.1, which ships the `cryptography` version that `pysnmp` 7.1.38 needs for AES privacy.
