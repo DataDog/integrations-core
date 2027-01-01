@@ -397,7 +397,14 @@ def fetch_intermediate_cert(
     logger: logging.Logger | logging.LoggerAdapter,
     tls_config: Mapping[str, object] | None = None,
     request_options: Mapping[str, object] | None = None,
+    *,
+    on_netrc_used: Callable[[], None] | None = None,
 ) -> bytes | None:
+    """Download an issuer certificate without forwarding the original request's credentials.
+
+    The optional `on_netrc_used` callback observes implicit netrc before an issuer request is sent.
+    Callback exceptions go through the same error handling as other fetch exceptions.
+    """
     if not _is_safe_aia_url(uri, logger):
         return None
 
@@ -411,7 +418,7 @@ def fetch_intermediate_cert(
         options['timeout'] = cast('float | tuple[float, float] | None', request_options['timeout'])
 
     def fetch(tls_verify: bool) -> bytes | None:
-        with closing(_aia_fetch_session(tls_config, tls_verify, logger)) as client:
+        with closing(_aia_fetch_session(tls_config, tls_verify, logger, on_netrc_used)) as client:
             return _fetch_aia_content(client, uri, options, logger, allow_redirects=allow_redirects)
 
     # Verified attempt first; only retry without verification on TLS failures.
@@ -434,10 +441,16 @@ def _aia_fetch_session(
     tls_config: Mapping[str, object] | None,
     tls_verify: bool,
     logger: logging.Logger | logging.LoggerAdapter,
+    on_netrc_used: Callable[[], None] | None,
 ) -> HTTPClient:
     # An issuer download must not start its own issuer lookup.
     return create_http_client(
-        _get_aia_tls_config(tls_config, tls_verify), {}, logger=logger, agnostic=True, aia_chasing_max_depth=0
+        _get_aia_tls_config(tls_config, tls_verify),
+        {},
+        logger=logger,
+        agnostic=True,
+        aia_chasing_max_depth=0,
+        on_netrc_used=on_netrc_used,
     )
 
 
@@ -460,6 +473,42 @@ def _rebuild_auth_without_netrc(
 
 def _suppress_netrc_auth(session: requests.Session) -> None:
     session.rebuild_auth = MethodType(_rebuild_auth_without_netrc, session)
+
+
+class NetrcAwareSession(requests.Session):
+    def __init__(self, on_netrc_used: Callable[[], None]) -> None:
+        super().__init__()
+        self._on_netrc_used = on_netrc_used
+
+    def prepare_request(self, request: requests.Request) -> requests.PreparedRequest:
+        prepared = super().prepare_request(request)
+        # Requests can replace a configured Authorization header, but explicit auth takes precedence.
+        if self.trust_env and not request.auth and not self.auth:
+            self._check_netrc(prepared, request.url)
+        return prepared
+
+    def rebuild_auth(self, prepared_request: requests.PreparedRequest, response: requests.Response) -> None:
+        super().rebuild_auth(prepared_request, response)
+        # On redirects Requests looks up netrc even when the original request had explicit auth.
+        if self.trust_env:
+            self._check_netrc(prepared_request, prepared_request.url)
+
+    @staticmethod
+    def _check_netrc(prepared: requests.PreparedRequest, url: str | bytes) -> None:
+        # Detection is best-effort: Requests applies auth using an earlier lookup, and the file can change.
+        authorization = prepared.headers.get('Authorization')
+        if isinstance(authorization, str) and authorization.startswith('Basic '):
+            try:
+                if requests.sessions.get_netrc_auth(url):
+                    prepared._dd_netrc_used = True
+            except Exception:
+                LOGGER.debug('Could not determine whether the request used netrc')
+
+    def send(self, request: requests.PreparedRequest, **kwargs: Any) -> requests.Response:
+        # Requests prepares response.next even when redirects are disabled.
+        if getattr(request, '_dd_netrc_used', False):
+            self._on_netrc_used()
+        return super().send(request, **kwargs)
 
 
 class UnixSocketRedirectError(requests.exceptions.InvalidSchema):
@@ -513,6 +562,7 @@ class RequestsWrapper(object):
     __slots__ = (
         '_agnostic',
         '_auth_token_validator',
+        '_on_netrc_used',
         '_session',
         '_trust_env',
         '_https_adapters',
@@ -551,11 +601,14 @@ class RequestsWrapper(object):
         tls_client_cert_error: type[Exception] | None = None,
         tls_server_fingerprint: str | None = None,
         auth_token_validator: Callable[[Any], None] | None = None,
+        on_netrc_used: Callable[[], None] | None = None,
     ):
+        """The `on_netrc_used` callback observes wrapper-created sessions, not a reused injected session."""
         if tls_server_fingerprint is not None and not re.fullmatch(r'[0-9a-fA-F]{40}', tls_server_fingerprint):
             raise ValueError('TLS server fingerprint must contain 40 hexadecimal digits')
         self._tls_server_fingerprint = tls_server_fingerprint
         self._agnostic = agnostic
+        self._on_netrc_used = on_netrc_used
         self._tls_server_name = tls_server_name
         self._tls_verify_proxy = tls_verify_proxy
         self._tls_client_cert_error = tls_client_cert_error
@@ -1072,7 +1125,9 @@ class RequestsWrapper(object):
                 continue
 
             uri = access_description.access_location.value
-            intermediate_certs = fetch_intermediate_cert(uri, self.logger, self.tls_config, self.options)
+            intermediate_certs = fetch_intermediate_cert(
+                uri, self.logger, self.tls_config, self.options, on_netrc_used=self._on_netrc_used
+            )
             if intermediate_certs is None:
                 continue
 
@@ -1104,7 +1159,7 @@ class RequestsWrapper(object):
 
         Callers can override the HTTPS adapter to apply origin TLS settings.
         """
-        session = requests.Session()
+        session = NetrcAwareSession(self._on_netrc_used) if self._on_netrc_used is not None else requests.Session()
         if self._tls_verify_proxy:
             session.mount('http://', requests_adapter.HTTPSProxyTLSAdapter())
             session.mount('https://', requests_adapter.HTTPSProxyTLSAdapter())
@@ -1176,12 +1231,18 @@ def create_http_client(
     tls_client_cert_error: type[Exception] | None = None,
     tls_server_fingerprint: str | None = None,
     auth_token_validator: Callable[[Any], None] | None = None,
+    on_netrc_used: Callable[[], None] | None = None,
 ) -> HTTPClient:
     """Construct the HTTP client, using the backend-neutral contract when agnostic is set.
 
     See [Advanced TLS options](https://datadoghq.dev/integrations-core/developer/base/http/#advanced-tls-options)
     for TLS verification, certificate pinning, and issuer lookup settings.
     `auth_token_validator` is called with the resolved `auth_token` before the token is first read.
+    The `on_netrc_used` callback runs synchronously before a send attempt, including followed redirects and issuer
+    downloads, when a best-effort lookup detects netrc use. It does not wait for an authentication result. Detection
+    can miss or misattribute netrc use if the file changes after Requests prepares the credentials. A callback
+    exception aborts that send. The DC/OS token reader login uses a separate session, and the TLS integration's
+    direct issuer fetch does not pass a callback; neither is observed here.
     """
     return RequestsWrapper(
         instance or {},
@@ -1195,6 +1256,7 @@ def create_http_client(
         tls_client_cert_error=tls_client_cert_error,
         tls_server_fingerprint=tls_server_fingerprint,
         auth_token_validator=auth_token_validator,
+        on_netrc_used=on_netrc_used,
     )
 
 

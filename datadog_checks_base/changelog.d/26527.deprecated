@@ -1,0 +1,1 @@
+Deprecate automatic netrc authentication in the shared HTTP client. Checks report detected use in Agent status and Agent Health. Configure credentials explicitly only for the destination that needs them. For certificate issuer downloads, configure the monitored server to serve its complete certificate chain.
