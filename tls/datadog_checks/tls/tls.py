@@ -7,12 +7,15 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 import service_identity
+from cryptography.x509 import Certificate
 
 from datadog_checks.base import AgentCheck, is_affirmative
 
+from .chain import assess_chain, describe_chain, summarize_problems
 from .const import (
     DEFAULT_EXPIRE_SECONDS_CRITICAL,
     DEFAULT_EXPIRE_SECONDS_WARNING,
+    SERVICE_CHECK_CHAIN_ALGORITHMS,
     SERVICE_CHECK_EXPIRATION,
     SERVICE_CHECK_VALIDATION,
     SERVICE_CHECK_VERSION,
@@ -94,6 +97,7 @@ class TLSCheck(AgentCheck):
         )
 
         self._send_cert_duration = self.instance.get('send_cert_duration', False)
+        self._check_chain_algorithms = is_affirmative(self.instance.get('check_chain_algorithms', True))
 
         # Global tags
         self._tags = self.instance.get('tags', [])
@@ -173,6 +177,54 @@ class TLSCheck(AgentCheck):
                 return
         self.log.debug('Certificate is valid')
         self.service_check(SERVICE_CHECK_VALIDATION, self.OK, tags=self._tags)
+
+    def check_chain_algorithms(self, chain: list[Certificate], *, public_trust: bool, served: bool) -> None:
+        """Report whether the chain uses key or signature algorithms that browsers reject.
+
+        The first certificate of `chain` is the leaf, unless it is self-signed, in which case it is a root.
+        `public_trust` says whether the chain was verified against the system trust store, which scopes
+        the browser-only ECDSA P-256 CA rule. `served` says whether an endpoint presented the chain,
+        as opposed to a local file, which decides whether a self-signed first certificate's signature is judged.
+        """
+        if not self._check_chain_algorithms or not chain:
+            return
+
+        # cryptography parses some fields lazily, so a malformed CA certificate surfaces here.
+        # This service check is on by default: never let it fail a run that already reported the others.
+        try:
+            described = describe_chain(chain)
+        except Exception as e:
+            message = 'Could not read the algorithms of the certificate chain: {}'.format(e)
+            self.log.warning(message)
+            self.service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, self.UNKNOWN, tags=self._tags, message=message)
+            return
+        for cert in described:
+            self.log.debug('Certificate chain algorithms: %s', cert.describe())
+
+        assessment = assess_chain(described, public_trust=public_trust, served=served)
+        if assessment.problems:
+            message = 'Certificate chain uses algorithms that browsers reject or will reject: {}'.format(
+                summarize_problems(assessment.problems)
+            )
+        else:
+            message = None
+        self.service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, assessment.status, tags=self._tags, message=message)
+
+    def report_chain_algorithms_unknown(self, reason: str | None = None) -> None:
+        """Report that the chain could not be assessed.
+
+        Without a `reason`, the certificate was not retrieved or validated.
+        """
+        if not self._check_chain_algorithms:
+            return
+        if reason is None:
+            reason = 'the certificate was not retrieved or validated, see `{}`'.format(SERVICE_CHECK_VALIDATION)
+        self.service_check(
+            SERVICE_CHECK_CHAIN_ALGORITHMS,
+            self.UNKNOWN,
+            tags=self._tags,
+            message='Could not assess the certificate chain: {}'.format(reason),
+        )
 
     def check_age(self, cert):
         if cert is None:

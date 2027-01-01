@@ -5,7 +5,7 @@ from collections import ChainMap
 from hashlib import sha256
 from os.path import expanduser
 from pathlib import Path
-from ssl import CERT_NONE, PROTOCOL_TLS_CLIENT, SSLContext
+from ssl import CERT_NONE, PROTOCOL_TLS_CLIENT, SSLContext, SSLSocket
 from struct import pack, unpack
 
 from cryptography.x509.base import load_der_x509_certificate
@@ -17,6 +17,7 @@ from datadog_checks.base.log import get_check_logger
 from datadog_checks.base.utils.http import create_ssl_context
 from datadog_checks.base.utils.time import get_timestamp
 
+from .chain import dedupe_der_chain
 from .const import SERVICE_CHECK_CAN_CONNECT, SERVICE_CHECK_EXPIRATION, SERVICE_CHECK_VALIDATION
 
 try:
@@ -63,6 +64,12 @@ class TLSRemoteCheck(object):
             '_tls_context_tls_private_key', instance.get('tls_private_key', instance.get('private_key'))
         )
         self._ca_cert = instance.get('_tls_context_tls_ca_cert', instance.get('tls_ca_cert', instance.get('ca_cert')))
+        # Whether the last handshake verified the peer, read from the context it used.
+        self._handshake_verified = False
+        # Why the last handshake failed, for the chain algorithms status.
+        self._handshake_error: str | None = None
+        # Why the last handshake's certificate chain could not be retrieved.
+        self._chain_error: str | None = None
         self._client_password = instance.get(
             '_tls_context_tls_private_key_password', instance.get('tls_private_key_password')
         )
@@ -152,36 +159,79 @@ class TLSRemoteCheck(object):
             self.fetch_intermediate_certs()
 
         sock = self._get_connection()
-        cert, protocol_version = self._get_cert_and_protocol_version(sock)
+        cert, protocol_version, chain_der = self._get_cert_and_protocol_version(sock)
 
         self.agent_check.check_protocol_version(protocol_version)
         self.agent_check.validate_certificate(cert)
         self.agent_check.check_age(cert)
+        if cert is not None:
+            try:
+                chain = [load_der_x509_certificate(der) for der in chain_der]
+            except Exception as e:
+                # A leaf-only verdict would hide problems in the certificates that failed to parse.
+                self.log.debug('Error while deserializing the certificate chain: %s', e)
+                self.agent_check.report_chain_algorithms_unknown('unable to parse the certificate chain: {}'.format(e))
+            else:
+                if self._chain_error:
+                    # As with parse failures, a leaf-only verdict would hide the rest of the chain.
+                    self.agent_check.report_chain_algorithms_unknown(self._chain_error)
+                else:
+                    self.agent_check.check_chain_algorithms(
+                        chain, public_trust=self._uses_system_trust_store(), served=True
+                    )
+        elif sock is None:
+            self.agent_check.report_chain_algorithms_unknown(
+                'could not connect, see `{}`'.format(SERVICE_CHECK_CAN_CONNECT)
+            )
+        else:
+            # The handshake or parsing failed, so `tls.cert_validation` is CRITICAL. With verification on,
+            # this includes OpenSSL rejecting weak keys and digests before this check can assess them.
+            reason = None
+            if self._handshake_error:
+                reason = '{}, see `{}`'.format(self._handshake_error, SERVICE_CHECK_VALIDATION)
+            self.agent_check.report_chain_algorithms_unknown(reason)
+
+    def _uses_system_trust_store(self) -> bool:
+        """Whether the chain was verified against the system trust store, so it is a public chain.
+
+        A configured CA certificate means a private PKI, and disabled verification trusts nothing; the
+        browser P-256 rule covers neither. Verification is read from the handshake's own context, which
+        honors overrides such as `_tls_context_tls_verify`.
+        """
+        return self._handshake_verified and not self._ca_cert
 
     def _get_cert_and_protocol_version(self, sock):
         cert = None
         protocol_version = None
+        chain_der = []
+        self._handshake_verified = False
+        self._handshake_error = None
+        self._chain_error = None
         if sock is None:
             self.log.debug("Could not validate certificate because there is no connection")
-            return cert, protocol_version
+            return cert, protocol_version, chain_der
         # Get the cert & TLS version from the connection
         with sock:
             self.log.debug('Getting cert and TLS protocol version')
             try:
                 context = self._get_tls_context()
                 with context.wrap_socket(sock, server_hostname=self.agent_check._server_hostname) as secure_sock:
+                    self._handshake_verified = context.verify_mode != CERT_NONE
                     protocol_version = secure_sock.version()
                     der_cert = secure_sock.getpeercert(binary_form=True)
                     self.log.debug('Received serialized peer certificate and TLS protocol version %s', protocol_version)
+                    chain_der = self._get_chain_der(secure_sock, context, der_cert)
             except ClientCertificateError as e:
+                self._handshake_error = str(e)
                 self.agent_check.service_check(
                     SERVICE_CHECK_VALIDATION, self.agent_check.CRITICAL, tags=self.agent_check._tags, message=str(e)
                 )
-                return cert, protocol_version
+                return cert, protocol_version, chain_der
             except Exception as e:
                 # https://docs.python.org/3/library/ssl.html#ssl.SSLCertVerificationError
                 err_code = getattr(e, 'verify_code', None)
                 message = getattr(e, 'verify_message', str(e))
+                self._handshake_error = message
                 self.log.debug('Error occurred while getting cert and TLS version from connection: %s', str(e))
                 self.agent_check.service_check(
                     SERVICE_CHECK_VALIDATION, self.agent_check.CRITICAL, tags=self.agent_check._tags, message=message
@@ -198,16 +248,17 @@ class TLSRemoteCheck(object):
                         message='Certificate has expired',
                     )
                 self.log.debug('Returning cert %s and protocol version %s', cert, protocol_version)
-                return cert, protocol_version
+                return cert, protocol_version, chain_der
 
         # Load https://cryptography.io/en/latest/x509/reference/#cryptography.x509.Certificate
         try:
             self.log.debug('Deserializing peer certificate')
             cert = load_der_x509_certificate(der_cert)
             self.log.debug('Deserialized peer certificate: %s', cert)
-            return cert, protocol_version
+            return cert, protocol_version, chain_der
         except Exception as e:
             self.log.debug('Error while deserializing peer certificate: %s', str(e))
+            self._handshake_error = 'unable to parse the certificate: {}'.format(e)
             self.agent_check.service_check(
                 SERVICE_CHECK_VALIDATION,
                 self.agent_check.CRITICAL,
@@ -215,7 +266,28 @@ class TLSRemoteCheck(object):
                 message='Unable to parse the certificate: {}'.format(e),
             )
             self.log.debug('Returning cert %s and protocol version %s', cert, protocol_version)
-            return cert, protocol_version
+            return cert, protocol_version, chain_der
+
+    def _get_chain_der(self, secure_sock: SSLSocket, context: SSLContext, der_cert: bytes) -> list[bytes]:
+        """Return the verified chain when the handshake verified the peer, otherwise the chain the server sent.
+
+        The verified chain is the path clients trust, including the trust store root, which servers usually
+        do not send. Extra certificates the server sends off that path, such as stale intermediates, do not
+        affect clients, so they are not assessed. With verification disabled, OpenSSL returns the
+        unverified chain as the verified one, so the sent chain is used directly.
+        """
+        if not self.agent_check._check_chain_algorithms:
+            return []
+        try:
+            if context.verify_mode != CERT_NONE:
+                chain = secure_sock.get_verified_chain()
+            else:
+                chain = secure_sock.get_unverified_chain()
+        except Exception as e:
+            self.log.debug('Could not get the certificate chain: %s', e)
+            self._chain_error = 'unable to retrieve the certificate chain: {}'.format(e)
+            return []
+        return dedupe_der_chain(chain or [der_cert])
 
     def _get_connection(self):
         try:
