@@ -15,7 +15,7 @@ from datadog_checks.postgres.relationsmanager import (
 )
 
 from .common import DB_NAME, HOST, POSTGRES_LOCALE, _get_expected_tags, _iterate_metric_name, assert_metric_at_least
-from .utils import _get_superconn, _wait_for_value, requires_over_11
+from .utils import _get_superconn, _wait_for_value, requires_over_10, requires_over_11
 
 RELATION_INDEX_METRICS = [
     "postgresql.index_scans",
@@ -218,6 +218,40 @@ def test_partition_relation(aggregator, integration_check, pg_instance):
     if POSTGRES_LOCALE != "C":
         aggregator.assert_metric("postgresql.toast_size", value=8192, count=1, tags=part_2_tags)
         aggregator.assert_metric("postgresql.total_size", value=172032, count=1, tags=part_2_tags)
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures("dd_environment")
+@requires_over_10
+def test_partition_of_tag(aggregator, integration_check, pg_instance):
+    """Partitions carry `partition_of` on both pg_class and pg_class_size metrics; other tables do not (FRSDBM-687)."""
+    conn = _get_superconn(pg_instance)
+    conn.execute("CREATE TABLE partition_of_parent (id int, region text) PARTITION BY LIST (region)")
+    conn.execute("CREATE TABLE partition_of_child PARTITION OF partition_of_parent FOR VALUES IN ('eu')")
+    conn.execute("CREATE TABLE partition_of_plain (id int)")
+    try:
+        pg_instance["relations"] = [{"relation_regex": "partition_of_.*"}]
+        check = integration_check(pg_instance)
+        check.check(pg_instance)
+    finally:
+        conn.execute("DROP TABLE partition_of_parent, partition_of_plain")
+        conn.close()
+
+    child_tags = _get_expected_tags(
+        check,
+        pg_instance,
+        db=pg_instance["dbname"],
+        table="partition_of_child",
+        partition_of="partition_of_parent",
+        schema="public",
+    )
+    plain_tags = _get_expected_tags(
+        check, pg_instance, db=pg_instance["dbname"], table="partition_of_plain", schema="public"
+    )
+    # One metric from QUERY_PG_CLASS and one from QUERY_PG_CLASS_SIZE
+    for name in ("postgresql.live_rows", "postgresql.relation_size"):
+        aggregator.assert_metric(name, count=1, tags=child_tags)
+        aggregator.assert_metric(name, count=1, tags=plain_tags)
 
 
 @pytest.mark.integration
