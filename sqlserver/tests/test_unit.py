@@ -2269,3 +2269,48 @@ def test_check_gc_after_cancel(instance_docker):
             pytest.fail(f"Check still alive after cancel() + del -- pinned by: {referrers}")
     finally:
         gc.enable()
+
+
+SYNTHETIC_SECRET = 'SyntheticMarker-9f3c!'
+
+
+@pytest.mark.parametrize('dbm', [True, False], ids=['dbm', 'no-dbm'])
+@pytest.mark.parametrize(
+    'credentials, expected_credentials',
+    [
+        pytest.param(
+            {'username': 'datadog', 'password': SYNTHETIC_SECRET},
+            {'username': 'datadog', 'password': '***'},
+            id='password',
+        ),
+        pytest.param(
+            {'connection_string': f'TrustServerCertificate=yes;UID=datadog;PWD={SYNTHETIC_SECRET}'},
+            {'connection_string': '***', 'password': None},
+            id='connection_string',
+        ),
+    ],
+)
+def test_initialization_health_event_masks_credentials(aggregator, credentials, expected_credentials, dbm):
+    """Credentials must be masked in the `dbm-health` initialization event, even when the host is unreachable,
+    while the rest of the instance config stays available for diagnostics."""
+    instance = {
+        'host': 'unreachable.invalid,1433',
+        'connector': 'odbc',
+        'driver': 'ODBC Driver 18 for SQL Server',
+        'dbm': dbm,
+        'tags': ['env:test'],
+        **credentials,
+    }
+    SQLServer(CHECK_NAME, {}, [instance])
+
+    events = [e for e in aggregator.get_event_platform_events('dbm-health') if e['name'] == 'initialization']
+    assert len(events) == 1
+    assert SYNTHETIC_SECRET.encode() not in json.dumps(events)
+    assert events[0]['data']['instance'] == {
+        'host': 'unreachable.invalid,1433',
+        'connector': 'odbc',
+        'driver': 'ODBC Driver 18 for SQL Server',
+        'dbm': dbm,
+        'tags': ['env:test'],
+        **expected_credentials,
+    }
