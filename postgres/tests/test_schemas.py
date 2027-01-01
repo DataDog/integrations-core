@@ -268,6 +268,21 @@ def table_without_columns() -> Iterator[str]:
 
 
 @pytest.fixture
+def table_with_dropped_column() -> Iterator[str]:
+    with psycopg.connect(
+        host=HOST, dbname='datadog_test', user='postgres', password='datad0g', autocommit=True
+    ) as conn:
+        conn.execute('CREATE TABLE public.dropped_column (z_first int, dropped int, m_third int, a_fourth int)')
+        try:
+            conn.execute('ALTER TABLE public.dropped_column DROP COLUMN dropped')
+            conn.execute('ALTER TABLE public.dropped_column ADD COLUMN b_added int')
+            conn.execute('GRANT SELECT ON public.dropped_column TO datadog')
+            yield 'dropped_column'
+        finally:
+            conn.execute('DROP TABLE IF EXISTS public.dropped_column')
+
+
+@pytest.fixture
 def table_with_indexes_and_foreign_keys() -> Iterator[str]:
     with psycopg.connect(
         host=HOST, dbname='datadog_test', user='postgres', password='datad0g', autocommit=True
@@ -312,9 +327,31 @@ def test_columns_truncated_to_max_columns(dbm_instance: dict[str, Any], integrat
 
     columns = _collect_table(collector, 'persons')['columns']
 
-    # persons has 5 columns; the limit keeps the first ones in definition order (attnum)
+    # persons has 5 columns; the limit keeps the first ones in definition order
     assert [column['name'] for column in columns] == ['personid', 'lastname']
-    assert all(set(column.keys()) == {'name', 'data_type', 'nullable', 'default', 'table_id'} for column in columns)
+    assert [column['ordinal_position'] for column in columns] == [1, 2]
+    assert all(
+        set(column.keys()) == {'name', 'data_type', 'nullable', 'default', 'table_id', 'ordinal_position'}
+        for column in columns
+    )
+
+
+def test_ordinal_position_is_dense_after_dropped_column(
+    dbm_instance: dict[str, Any], integration_check: IntegrationCheck, table_with_dropped_column: str
+):
+    dbm_instance['collect_schemas']['include_tables'] = [f'^{table_with_dropped_column}$']
+    check = integration_check(dbm_instance)
+    check.load_version()
+    collector = PostgresSchemaCollector(check)
+
+    columns = _collect_table(collector, table_with_dropped_column)['columns']
+
+    assert [(column['name'], column['ordinal_position']) for column in columns] == [
+        ('z_first', 1),
+        ('m_third', 2),
+        ('a_fourth', 3),
+        ('b_added', 4),
+    ]
 
 
 def test_table_with_multiple_indexes_and_foreign_keys(

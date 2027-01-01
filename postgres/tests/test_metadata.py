@@ -232,6 +232,7 @@ def test_collect_schemas(integration_check, dbm_instance, aggregator, use_defaul
                                 'nullable',
                                 'data_type',
                                 'default',
+                                'ordinal_position',
                             ],
                         )
                     if table['name'] == "cities":

@@ -364,6 +364,24 @@ def test_strip_indentation(query: str, expected: str):
     assert _strip_indentation(query) == expected
 
 
+def test_columns_are_numbered_after_filtering_to_collected_tables(
+    pg_instance: dict[str, Any], integration_check: Callable[..., PostgreSql]
+):
+    """Numbering columns before the table filter would make Postgres process every table's columns."""
+    check = integration_check(pg_instance)
+    check.version = PostgresVersion(14, 0, 0)
+
+    query, _ = PostgresSchemaCollector(check).get_rows_query()
+    query = ' '.join(query.split())
+
+    columns_cte = query[query.index('columns AS (') : query.index('indexes AS (')]
+    assert "'ordinal_position', c.ordinal_position ) ORDER BY c.ordinal_position" in columns_cte
+    # The filter is in the same subquery as the window function, so it applies before the rows are numbered
+    numbering_subquery = columns_cte[columns_cte.index('SELECT fc.*, ROW_NUMBER()') : columns_cte.index(') c GROUP BY')]
+    assert 'ROW_NUMBER() OVER (PARTITION BY fc.table_id ORDER BY fc.attnum) AS ordinal_position' in numbering_subquery
+    assert numbering_subquery.rstrip().endswith('WHERE fc.table_id IN (SELECT table_id FROM schema_tables)')
+
+
 @pytest.mark.unit
 def test_ignore_schemas_owned_by_uses_parameterized_queries(
     pg_instance: dict[str, Any], integration_check: Callable[..., PostgreSql]

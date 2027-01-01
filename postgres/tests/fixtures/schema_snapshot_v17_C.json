@@ -21,35 +21,40 @@
                                 "data_type": "integer",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16689"
+                                "table_id": "16689",
+                                "ordinal_position": 1
                             },
                             {
                                 "name": "lastname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16689"
+                                "table_id": "16689",
+                                "ordinal_position": 2
                             },
                             {
                                 "name": "firstname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16689"
+                                "table_id": "16689",
+                                "ordinal_position": 3
                             },
                             {
                                 "name": "address",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16689"
+                                "table_id": "16689",
+                                "ordinal_position": 4
                             },
                             {
                                 "name": "city",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16689"
+                                "table_id": "16689",
+                                "ordinal_position": 5
                             }
                         ],
                         "indexes": [],
@@ -82,14 +87,16 @@
                                 "data_type": "character varying(255)",
                                 "nullable": false,
                                 "default": null,
-                                "table_id": "16726"
+                                "table_id": "16726",
+                                "ordinal_position": 1
                             },
                             {
                                 "name": "country",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16726"
+                                "table_id": "16726",
+                                "ordinal_position": 2
                             }
                         ],
                         "indexes": [
@@ -138,35 +145,40 @@
                                 "data_type": "integer",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16674"
+                                "table_id": "16674",
+                                "ordinal_position": 1
                             },
                             {
                                 "name": "lastname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16674"
+                                "table_id": "16674",
+                                "ordinal_position": 2
                             },
                             {
                                 "name": "firstname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16674"
+                                "table_id": "16674",
+                                "ordinal_position": 3
                             },
                             {
                                 "name": "address",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16674"
+                                "table_id": "16674",
+                                "ordinal_position": 4
                             },
                             {
                                 "name": "city",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16674"
+                                "table_id": "16674",
+                                "ordinal_position": 5
                             }
                         ],
                         "indexes": [],
@@ -199,14 +211,16 @@
                                 "data_type": "integer",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16736"
+                                "table_id": "16736",
+                                "ordinal_position": 1
                             },
                             {
                                 "name": "name",
                                 "data_type": "text",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16736"
+                                "table_id": "16736",
+                                "ordinal_position": 2
                             }
                         ],
                         "indexes": [],
@@ -239,35 +253,40 @@
                                 "data_type": "integer",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16686"
+                                "table_id": "16686",
+                                "ordinal_position": 1
                             },
                             {
                                 "name": "lastname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16686"
+                                "table_id": "16686",
+                                "ordinal_position": 2
                             },
                             {
                                 "name": "firstname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16686"
+                                "table_id": "16686",
+                                "ordinal_position": 3
                             },
                             {
                                 "name": "address",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16686"
+                                "table_id": "16686",
+                                "ordinal_position": 4
                             },
                             {
                                 "name": "city",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16686"
+                                "table_id": "16686",
+                                "ordinal_position": 5
                             }
                         ],
                         "indexes": [],
@@ -300,35 +319,40 @@
                                 "data_type": "integer",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16671"
+                                "table_id": "16671",
+                                "ordinal_position": 1
                             },
                             {
                                 "name": "lastname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16671"
+                                "table_id": "16671",
+                                "ordinal_position": 2
                             },
                             {
                                 "name": "firstname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16671"
+                                "table_id": "16671",
+                                "ordinal_position": 3
                             },
                             {
                                 "name": "address",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16671"
+                                "table_id": "16671",
+                                "ordinal_position": 4
                             },
                             {
                                 "name": "city",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16671"
+                                "table_id": "16671",
+                                "ordinal_position": 5
                             }
                         ],
                         "indexes": [],
@@ -361,35 +385,40 @@
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16661"
+                                "table_id": "16661",
+                                "ordinal_position": 2
                             },
                             {
                                 "name": "firstname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16661"
+                                "table_id": "16661",
+                                "ordinal_position": 3
                             },
                             {
                                 "name": "address",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16661"
+                                "table_id": "16661",
+                                "ordinal_position": 4
                             },
                             {
                                 "name": "personid",
                                 "data_type": "integer",
                                 "nullable": false,
                                 "default": "nextval('persons_personid_seq'::regclass)",
-                                "table_id": "16661"
+                                "table_id": "16661",
+                                "ordinal_position": 1
                             },
                             {
                                 "name": "city",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": "'New York'::character varying",
-                                "table_id": "16661"
+                                "table_id": "16661",
+                                "ordinal_position": 5
                             }
                         ],
                         "indexes": [],
@@ -443,14 +472,16 @@
                                 "data_type": "text",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16785"
+                                "table_id": "16785",
+                                "ordinal_position": 2
                             },
                             {
                                 "name": "id",
                                 "data_type": "integer",
                                 "nullable": false,
                                 "default": "nextval('test_part_no_children_id_seq'::regclass)",
-                                "table_id": "16785"
+                                "table_id": "16785",
+                                "ordinal_position": 1
                             }
                         ],
                         "indexes": [
@@ -500,35 +531,40 @@
                                 "data_type": "integer",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16704"
+                                "table_id": "16704",
+                                "ordinal_position": 1
                             },
                             {
                                 "name": "lastname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16704"
+                                "table_id": "16704",
+                                "ordinal_position": 2
                             },
                             {
                                 "name": "firstname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16704"
+                                "table_id": "16704",
+                                "ordinal_position": 3
                             },
                             {
                                 "name": "address",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16704"
+                                "table_id": "16704",
+                                "ordinal_position": 4
                             },
                             {
                                 "name": "city",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16704"
+                                "table_id": "16704",
+                                "ordinal_position": 5
                             }
                         ],
                         "indexes": [],
@@ -561,35 +597,40 @@
                                 "data_type": "integer",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16695"
+                                "table_id": "16695",
+                                "ordinal_position": 1
                             },
                             {
                                 "name": "lastname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16695"
+                                "table_id": "16695",
+                                "ordinal_position": 2
                             },
                             {
                                 "name": "firstname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16695"
+                                "table_id": "16695",
+                                "ordinal_position": 3
                             },
                             {
                                 "name": "address",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16695"
+                                "table_id": "16695",
+                                "ordinal_position": 4
                             },
                             {
                                 "name": "city",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16695"
+                                "table_id": "16695",
+                                "ordinal_position": 5
                             }
                         ],
                         "indexes": [],
@@ -622,35 +663,40 @@
                                 "data_type": "integer",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16698"
+                                "table_id": "16698",
+                                "ordinal_position": 1
                             },
                             {
                                 "name": "lastname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16698"
+                                "table_id": "16698",
+                                "ordinal_position": 2
                             },
                             {
                                 "name": "firstname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16698"
+                                "table_id": "16698",
+                                "ordinal_position": 3
                             },
                             {
                                 "name": "address",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16698"
+                                "table_id": "16698",
+                                "ordinal_position": 4
                             },
                             {
                                 "name": "city",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16698"
+                                "table_id": "16698",
+                                "ordinal_position": 5
                             }
                         ],
                         "indexes": [],
@@ -683,35 +729,40 @@
                                 "data_type": "integer",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16683"
+                                "table_id": "16683",
+                                "ordinal_position": 1
                             },
                             {
                                 "name": "lastname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16683"
+                                "table_id": "16683",
+                                "ordinal_position": 2
                             },
                             {
                                 "name": "firstname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16683"
+                                "table_id": "16683",
+                                "ordinal_position": 3
                             },
                             {
                                 "name": "address",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16683"
+                                "table_id": "16683",
+                                "ordinal_position": 4
                             },
                             {
                                 "name": "city",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16683"
+                                "table_id": "16683",
+                                "ordinal_position": 5
                             }
                         ],
                         "indexes": [],
@@ -759,35 +810,40 @@
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16716"
+                                "table_id": "16716",
+                                "ordinal_position": 2
                             },
                             {
                                 "name": "firstname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16716"
+                                "table_id": "16716",
+                                "ordinal_position": 3
                             },
                             {
                                 "name": "address",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16716"
+                                "table_id": "16716",
+                                "ordinal_position": 4
                             },
                             {
                                 "name": "city",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16716"
+                                "table_id": "16716",
+                                "ordinal_position": 5
                             },
                             {
                                 "name": "personid",
                                 "data_type": "integer",
                                 "nullable": false,
                                 "default": "nextval('pgtable_personid_seq'::regclass)",
-                                "table_id": "16716"
+                                "table_id": "16716",
+                                "ordinal_position": 1
                             }
                         ],
                         "indexes": [],
@@ -820,35 +876,40 @@
                                 "data_type": "integer",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16701"
+                                "table_id": "16701",
+                                "ordinal_position": 1
                             },
                             {
                                 "name": "lastname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16701"
+                                "table_id": "16701",
+                                "ordinal_position": 2
                             },
                             {
                                 "name": "firstname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16701"
+                                "table_id": "16701",
+                                "ordinal_position": 3
                             },
                             {
                                 "name": "address",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16701"
+                                "table_id": "16701",
+                                "ordinal_position": 4
                             },
                             {
                                 "name": "city",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16701"
+                                "table_id": "16701",
+                                "ordinal_position": 5
                             }
                         ],
                         "indexes": [],
@@ -881,35 +942,40 @@
                                 "data_type": "integer",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16707"
+                                "table_id": "16707",
+                                "ordinal_position": 1
                             },
                             {
                                 "name": "lastname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16707"
+                                "table_id": "16707",
+                                "ordinal_position": 2
                             },
                             {
                                 "name": "firstname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16707"
+                                "table_id": "16707",
+                                "ordinal_position": 3
                             },
                             {
                                 "name": "address",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16707"
+                                "table_id": "16707",
+                                "ordinal_position": 4
                             },
                             {
                                 "name": "city",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16707"
+                                "table_id": "16707",
+                                "ordinal_position": 5
                             }
                         ],
                         "indexes": [],
@@ -942,35 +1008,40 @@
                                 "data_type": "integer",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16677"
+                                "table_id": "16677",
+                                "ordinal_position": 1
                             },
                             {
                                 "name": "lastname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16677"
+                                "table_id": "16677",
+                                "ordinal_position": 2
                             },
                             {
                                 "name": "firstname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16677"
+                                "table_id": "16677",
+                                "ordinal_position": 3
                             },
                             {
                                 "name": "address",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16677"
+                                "table_id": "16677",
+                                "ordinal_position": 4
                             },
                             {
                                 "name": "city",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16677"
+                                "table_id": "16677",
+                                "ordinal_position": 5
                             }
                         ],
                         "indexes": [],
@@ -1003,14 +1074,16 @@
                                 "data_type": "character varying(255)",
                                 "nullable": false,
                                 "default": null,
-                                "table_id": "16655"
+                                "table_id": "16655",
+                                "ordinal_position": 1
                             },
                             {
                                 "name": "country",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16655"
+                                "table_id": "16655",
+                                "ordinal_position": 2
                             }
                         ],
                         "indexes": [
@@ -1059,14 +1132,16 @@
                                 "data_type": "text",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16792"
+                                "table_id": "16792",
+                                "ordinal_position": 2
                             },
                             {
                                 "name": "id",
                                 "data_type": "integer",
                                 "nullable": false,
                                 "default": "nextval('test_part_no_activity_id_seq'::regclass)",
-                                "table_id": "16792"
+                                "table_id": "16792",
+                                "ordinal_position": 1
                             }
                         ],
                         "indexes": [
@@ -1117,35 +1192,40 @@
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16710"
+                                "table_id": "16710",
+                                "ordinal_position": 2
                             },
                             {
                                 "name": "firstname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16710"
+                                "table_id": "16710",
+                                "ordinal_position": 3
                             },
                             {
                                 "name": "address",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16710"
+                                "table_id": "16710",
+                                "ordinal_position": 4
                             },
                             {
                                 "name": "city",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16710"
+                                "table_id": "16710",
+                                "ordinal_position": 5
                             },
                             {
                                 "name": "personid",
                                 "data_type": "integer",
                                 "nullable": false,
                                 "default": null,
-                                "table_id": "16710"
+                                "table_id": "16710",
+                                "ordinal_position": 1
                             }
                         ],
                         "indexes": [
@@ -1194,14 +1274,16 @@
                                 "data_type": "text",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16758"
+                                "table_id": "16758",
+                                "ordinal_position": 2
                             },
                             {
                                 "name": "id",
                                 "data_type": "integer",
                                 "nullable": false,
                                 "default": "nextval('test_part_id_seq'::regclass)",
-                                "table_id": "16758"
+                                "table_id": "16758",
+                                "ordinal_position": 1
                             }
                         ],
                         "indexes": [
@@ -1267,35 +1349,40 @@
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16721"
+                                "table_id": "16721",
+                                "ordinal_position": 2
                             },
                             {
                                 "name": "firstname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16721"
+                                "table_id": "16721",
+                                "ordinal_position": 3
                             },
                             {
                                 "name": "address",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16721"
+                                "table_id": "16721",
+                                "ordinal_position": 4
                             },
                             {
                                 "name": "city",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16721"
+                                "table_id": "16721",
+                                "ordinal_position": 5
                             },
                             {
                                 "name": "personid",
                                 "data_type": "integer",
                                 "nullable": false,
                                 "default": "nextval('pg_newtable_personid_seq'::regclass)",
-                                "table_id": "16721"
+                                "table_id": "16721",
+                                "ordinal_position": 1
                             }
                         ],
                         "indexes": [],
@@ -1328,35 +1415,40 @@
                                 "data_type": "integer",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16692"
+                                "table_id": "16692",
+                                "ordinal_position": 1
                             },
                             {
                                 "name": "lastname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16692"
+                                "table_id": "16692",
+                                "ordinal_position": 2
                             },
                             {
                                 "name": "firstname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16692"
+                                "table_id": "16692",
+                                "ordinal_position": 3
                             },
                             {
                                 "name": "address",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16692"
+                                "table_id": "16692",
+                                "ordinal_position": 4
                             },
                             {
                                 "name": "city",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16692"
+                                "table_id": "16692",
+                                "ordinal_position": 5
                             }
                         ],
                         "indexes": [],
@@ -1389,35 +1481,40 @@
                                 "data_type": "integer",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16680"
+                                "table_id": "16680",
+                                "ordinal_position": 1
                             },
                             {
                                 "name": "lastname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16680"
+                                "table_id": "16680",
+                                "ordinal_position": 2
                             },
                             {
                                 "name": "firstname",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16680"
+                                "table_id": "16680",
+                                "ordinal_position": 3
                             },
                             {
                                 "name": "address",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16680"
+                                "table_id": "16680",
+                                "ordinal_position": 4
                             },
                             {
                                 "name": "city",
                                 "data_type": "character varying(255)",
                                 "nullable": true,
                                 "default": null,
-                                "table_id": "16680"
+                                "table_id": "16680",
+                                "ordinal_position": 5
                             }
                         ],
                         "indexes": [],
