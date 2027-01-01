@@ -75,6 +75,8 @@ class TUFPointerDownloader:
     def __init__(self, repository_url: str, disable_verification: bool = False):
         self._repository_url = repository_url.rstrip('/')
         self._disable_verification = disable_verification
+        # Path of the last wheel that download() fetched or tried to fetch, within the repository.
+        self.wheel_path: str | None = None
 
         if disable_verification:
             logger.warning('Running with TUF verification disabled. Integrity is protected only by TLS (HTTPS).')
@@ -103,9 +105,6 @@ class TUFPointerDownloader:
     def _wheel_filename(project: str, version: str) -> str:
         distribution = project.replace('-', '_')
         return f'{distribution}-{version}-py3-none-any.whl'
-
-    def _direct_wheel_url(self, project: str, version: str) -> str:
-        return f'{self._repository_url}/wheels/{project}/{self._wheel_filename(project, version)}'
 
     @staticmethod
     def _validate_pointer(project: str, pointer: dict) -> None:
@@ -161,21 +160,26 @@ class TUFPointerDownloader:
             pointer_path.parent.mkdir(parents=True, exist_ok=True)
             updater.download_target(target_info, pointer_path)
 
-            return json.loads(pointer_path.read_text(encoding='utf-8'))
+            try:
+                return json.loads(pointer_path.read_text(encoding='utf-8'))
+            except ValueError:
+                # TUF verified the file, so content that isn't JSON was published that way.
+                raise MalformedPointerError(project, 'pointer') from None
 
     def download(self, project: str, version: str | None = None, dest_dir: Path | None = None) -> Path:
         """Download and verify the wheel for *project* at *version*; return its path."""
+        self.wheel_path = None
         if self._disable_verification:
             if version is None:
                 raise MissingVersion('unsafe-disable-verification requires an explicit --version')
-            wheel_url = self._direct_wheel_url(project, version)
-            wheel_filename = self._wheel_filename(project, version)
+            self.wheel_path = f'/wheels/{project}/{self._wheel_filename(project, version)}'
             pointer: dict | None = None
         else:
             pointer = self.get_pointer(project, version)
             self._validate_pointer(project, pointer)
-            wheel_url = self._repository_url + pointer['wheel_path']
-            wheel_filename = Path(pointer['wheel_path']).name
+            self.wheel_path = pointer['wheel_path']
+        wheel_url = self._repository_url + self.wheel_path
+        wheel_filename = Path(self.wheel_path).name
 
         dest = (dest_dir or Path(tempfile.mkdtemp())) / wheel_filename
 
@@ -183,6 +187,8 @@ class TUFPointerDownloader:
         with requests.Session() as session:
             _mount_retry_adapter(session)
             response = session.get(wheel_url, timeout=WHEEL_FETCH_TIMEOUT_SECONDS)
+            if response.status_code == 404:
+                raise TargetNotFoundError(f'No wheel at {wheel_url}')
             response.raise_for_status()
             content = response.content
 

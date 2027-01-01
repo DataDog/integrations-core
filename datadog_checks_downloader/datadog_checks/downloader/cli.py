@@ -6,18 +6,30 @@ from __future__ import annotations
 
 # 1st party.
 import argparse
+import json
 import logging
 import os
 import re
 import sys
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 
 # 2nd party.
 from requests.exceptions import RequestException
 from tuf.api.exceptions import DownloadError
 
+from .__about__ import __version__
 from .download import DEFAULT_ROOT_LAYOUT_TYPE, REPOSITORY_URL_PREFIX, ROOT_LAYOUTS, TUFDownloader
 from .download_v2 import V2_REPOSITORY_URL, TUFPointerDownloader
-from .exceptions import CLIError, MissingVersion, NonCanonicalVersion, NonDatadogPackage, TargetNotFoundError
+from .exceptions import (
+    CLIError,
+    MissingVersion,
+    NonCanonicalVersion,
+    NonDatadogPackage,
+    TargetNotFoundError,
+    download_error_category,
+)
 
 V2_FALLBACK_ERRORS: tuple[type[BaseException], ...] = (
     MissingVersion,
@@ -39,12 +51,19 @@ def __is_canonical(version):
     return re.match(P, version) is not None
 
 
-def _v2_failure_category(exc: Exception) -> str:
-    if isinstance(exc, TargetNotFoundError):
-        return 'target version not found'
-    if isinstance(exc, (DownloadError, TimeoutError, RequestException)):
-        return 'network error'
-    return 'other'
+@contextmanager
+def _attempt(result: dict, repository: str) -> Iterator[None]:
+    """Record in `result` the outcome and duration of a download attempt on `repository`."""
+    start = time.monotonic()
+    try:
+        yield
+        result[repository] = {'result': 'success'}
+    except BaseException as exc:
+        # The class name only, never the message, which can contain paths or URLs.
+        result[repository] = {'result': 'failure', 'exception_class': type(exc).__name__}
+        raise
+    finally:
+        result[repository]['duration_ms'] = round((time.monotonic() - start) * 1000)
 
 
 def __find_shipped_integrations():
@@ -113,6 +132,9 @@ def instantiate_downloader():
 
     parser.add_argument('--ignore-python-version', action='store_true', help='Ignore Python version requirements.')
 
+    # Accepted so that the v1 fallback can parse the same command line; download() writes the file.
+    parser.add_argument('--result-file')
+
     parser.add_argument(
         '-v', '--verbose', action='count', default=0, help='Show verbose information about TUF and in-toto.'
     )
@@ -165,25 +187,64 @@ def run_downloader(tuf_downloader, standard_distribution_name, version, ignore_p
 
 
 def download() -> None:
+    # Read on its own, so that the result is written even when parsing the other arguments fails, and made
+    # absolute, since v1's in-toto verification changes the working directory.
+    result_parser = argparse.ArgumentParser(add_help=False)
+    result_parser.add_argument('--result-file')
+    result_file = result_parser.parse_known_args()[0].result_file
+    result_file = result_file and os.path.abspath(result_file)
+    result: dict = {
+        'report_version': 1,  # Increased only on breaking changes to this format.
+        'downloader_version': __version__,
+        'wheel_path': None,
+        'v2': {'result': 'skipped'},
+        'v1': {'result': 'skipped'},
+    }
+    try:
+        _download(result)
+    except BaseException as exc:
+        result['error_category'] = download_error_category(exc)
+        raise
+    finally:
+        if result_file:
+            # Best effort: writing the result must never fail the download.
+            with suppress(OSError), open(result_file, 'w', encoding='utf-8') as f:
+                json.dump(result, f)
+
+
+def _download(result: dict) -> None:
     downloader, name, version, args = instantiate_v2_downloader()
+
+    def run_v2() -> None:
+        try:
+            with _attempt(result, 'v2'):
+                run_v2_downloader(downloader, name, version)
+        finally:
+            result['wheel_path'] = downloader.wheel_path
 
     if args.v2:
         warn_v2_ignored_args(args)
-        run_v2_downloader(downloader, name, version)
+        run_v2()
         return
 
     try:
-        run_v2_downloader(downloader, name, version)
+        run_v2()
     except V2_FALLBACK_ERRORS as exc:
         # Integrity failures (DigestMismatch / LengthMismatch / MalformedPointerError) are
         # intentionally not in V2_FALLBACK_ERRORS — they must propagate, not be masked by v1.
         logging.getLogger(__name__).info(
             'v2 download failed (%s, %s: %s), falling back to v1',
-            _v2_failure_category(exc),
+            download_error_category(exc),
             type(exc).__name__,
             exc,
         )
-        run_downloader(*instantiate_downloader())
+        v1_downloader = None
+        try:
+            with _attempt(result, 'v1'):
+                v1_downloader, *v1_args = instantiate_downloader()
+                run_downloader(v1_downloader, *v1_args)
+        finally:
+            result['wheel_path'] = getattr(v1_downloader, 'wheel_path', None)
     except CLIError:
         # NonDatadogPackage and NonCanonicalVersion: v1 would raise the same.
         raise
@@ -208,6 +269,7 @@ def _v2_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument('-v', '--verbose', action='count', default=0)
     parser.add_argument('--v2', action='store_true', default=False)
+    parser.add_argument('--result-file', help='Write a JSON summary of the download to this path.')
 
     # v1 compat flags accepted as no-ops so callers upgrading from v1 get a warning, not an error.
     parser.add_argument('--type', type=str, default=None, dest='ignored_type')
