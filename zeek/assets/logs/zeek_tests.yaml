@@ -243,6 +243,8 @@ tests:
           product:
             name: Zeek
             vendor_name: Corelight
+          profiles:
+            - host
           uid: CBQBvs1hob384mp2lb
           version: 1.5.0
         severity: Informational
@@ -296,6 +298,165 @@ tests:
         },
         "response_body_len" : 1434,
         "user_agent" : "LIBCURL",
+        "ts" : "2023-12-12T05:52:32.763303Z",
+        "resp_fuids" : [ "F9Zqr71YzMZPVZ4dbe" ]
+      }
+    service: "http"
+    tags:
+      - "source:LOGS_SOURCE"
+    timestamp: 1702360352763
+ -
+  sample: |-
+    {
+      "status_code" : 200,
+      "method" : "POST",
+      "request_body_len" : 83,
+      "_write_ts" : "2023-12-12T05:52:50.756358Z",
+      "_path" : "http",
+      "orig_mime_types" : [ "application/ocsp-request" ],
+      "uri" : "/rootr3",
+      "version" : "1.1",
+      "uid" : "CBQBvs1hob384mp2lb",
+      "resp_mime_types" : [ "application/ocsp-response" ],
+      "trans_depth" : 1,
+      "orig_fuids" : [ "FKhxp22QnZua8NWY2" ],
+      "host" : "host.com",
+      "status_msg" : "OK",
+      "id" : {
+        "orig_p" : 47210,
+        "resp_h" : "185.64.148.0",
+        "orig_h" : "185.64.148.0",
+        "resp_p" : 80
+      },
+      "response_body_len" : 1434,
+      "user_agent" : "LIBCURL",
+      "username" : "jdoe",
+      "ts" : "2023-12-12T05:52:32.763303Z",
+      "resp_fuids" : [ "F9Zqr71YzMZPVZ4dbe" ]
+    }
+  result:
+    custom:
+      _path: "http"
+      _write_ts: "2023-12-12T05:52:50.756358Z"
+      host: host.com
+      http:
+        method: "POST"
+        status_code: 200
+        url_details:
+          host: "host.com"
+          path: "/rootr3"
+        useragent: "LIBCURL"
+        version: "1.1"
+      http_url: "http://host.com/rootr3"
+      id:
+        orig_h: 185.64.148.0
+        orig_p: 47210
+        resp_h: 185.64.148.0
+        resp_p: 80
+      method: POST
+      network:
+        bytes_read: 83
+        bytes_written: 1434
+        client:
+          ip: "185.64.148.0"
+          port: 47210
+        destination:
+          ip: "185.64.148.0"
+          port: 80
+      ocsf:
+        activity_id: 6
+        activity_name: Post
+        actor:
+          user:
+            name: jdoe
+        category_name: Network Activity
+        category_uid: 4
+        class_name: HTTP Activity
+        class_uid: 4002
+        connection_info:
+          direction: Unknown
+          direction_id: 0
+          uid: CBQBvs1hob384mp2lb
+        dst_endpoint:
+          ip: 185.64.148.0
+          port: 80
+        http_request:
+          body_length: 83
+          http_method: POST
+          uid: CBQBvs1hob384mp2lb
+          url:
+            hostname: host.com
+            path: /rootr3
+            port: 80
+            url_string: http://host.com/rootr3
+          user_agent: LIBCURL
+          version: '1.1'
+        http_response:
+          body_length: 1434
+          code: 200
+          message: OK
+        metadata:
+          product:
+            name: Zeek
+            vendor_name: Corelight
+          profiles:
+            - host
+          uid: CBQBvs1hob384mp2lb
+          version: 1.5.0
+        severity: Informational
+        severity_id: 1
+        src_endpoint:
+          ip: 185.64.148.0
+          port: 47210
+        status: Success
+        status_detail: OK
+        status_id: 1
+        time: 1702360352763
+      orig_fuids:
+        - "FKhxp22QnZua8NWY2"
+      orig_mime_types:
+        - "application/ocsp-request"
+      request_body_len: 83
+      resp_fuids:
+        - "F9Zqr71YzMZPVZ4dbe"
+      resp_mime_types:
+        - "application/ocsp-response"
+      response_body_len: 1434
+      status_code: 200
+      status_msg: "OK"
+      trans_depth: 1
+      ts: "2023-12-12T05:52:32.763303Z"
+      uid: "CBQBvs1hob384mp2lb"
+      uri: /rootr3
+      user_agent: LIBCURL
+      usr:
+        name: "jdoe"
+      version: '1.1'
+    message: |-
+      {
+        "status_code" : 200,
+        "method" : "POST",
+        "request_body_len" : 83,
+        "_write_ts" : "2023-12-12T05:52:50.756358Z",
+        "_path" : "http",
+        "orig_mime_types" : [ "application/ocsp-request" ],
+        "uri" : "/rootr3",
+        "version" : "1.1",
+        "uid" : "CBQBvs1hob384mp2lb",
+        "resp_mime_types" : [ "application/ocsp-response" ],
+        "trans_depth" : 1,
+        "orig_fuids" : [ "FKhxp22QnZua8NWY2" ],
+        "host" : "host.com",
+        "status_msg" : "OK",
+        "id" : {
+          "orig_p" : 47210,
+          "resp_h" : "185.64.148.0",
+          "orig_h" : "185.64.148.0",
+          "resp_p" : 80
+        },
+        "response_body_len" : 1434,
+        "user_agent" : "LIBCURL",
+        "username" : "jdoe",
         "ts" : "2023-12-12T05:52:32.763303Z",
         "resp_fuids" : [ "F9Zqr71YzMZPVZ4dbe" ]
       }
@@ -971,6 +1132,8 @@ tests:
           product:
             name: Zeek
             vendor_name: Corelight
+          profiles:
+            - host
           uid: CBQBvs1hob384mp2lb
           version: 1.5.0
         severity: Informational
