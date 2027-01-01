@@ -50,8 +50,18 @@ def test_check_vllm(dd_run_check, aggregator, datadog_agent, fake_http_response,
     datadog_agent.assert_metadata("test:123", version_metadata)
 
 
-def test_check_vllm_w_ray_prefix(dd_run_check, aggregator, datadog_agent, fake_http_response, ray_instance):
-    register_metrics_response(fake_http_response, ray_instance, 'ray_vllm_metrics.txt')
+@pytest.mark.parametrize(
+    'ray_prefix',
+    [
+        pytest.param('ray_vllm:', id='vllm before 0.11'),
+        pytest.param('ray_vllm_', id='vllm 0.11 and later'),
+    ],
+)
+def test_check_vllm_w_ray_prefix(
+    dd_run_check, aggregator, datadog_agent, fake_http_response, ray_instance, ray_prefix: str
+):
+    metrics = Path(get_fixture_path('ray_vllm_metrics.txt')).read_text().replace('ray_vllm:', ray_prefix)
+    fake_http_response(ray_instance['openmetrics_endpoint'], metrics.encode())
     register_version_response(fake_http_response, MOCKED_VERSION_ENDPOINT_RAY)
     check = vLLMCheck("vLLM", {}, [ray_instance])
     check.check_id = "test:123"
