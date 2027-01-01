@@ -1,0 +1,1 @@
+Stop config discovery from emitting `kerberos_auth: disabled` for discovered instances.

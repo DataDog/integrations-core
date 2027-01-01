@@ -69,7 +69,7 @@ def instance_ignore_connection_errors():
 
 
 def instance_kerberos_auth():
-    return 'disabled'
+    return None
 
 
 def instance_kerberos_delegate():
