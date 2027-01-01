@@ -33,12 +33,17 @@ def make_resolver(
     return ModelResolver(path)
 
 
-def make_entry(headers: dict[str, str] | None = None, max_output_tokens: int | None = None) -> ModelConfig:
+def make_entry(
+    headers: dict[str, str] | None = None,
+    max_output_tokens: int | None = None,
+    native_tools: frozenset[str] = frozenset(),
+) -> ModelConfig:
     return ModelConfig(
         provider="anthropic",
         context_window=100_000,
         max_input_tokens=100_000,
         max_output_tokens=max_output_tokens,
+        native_tools=native_tools,
         bindings={
             Route.DIRECT: BindingConfig(protocol=ANTHROPIC_MESSAGES, model=FIXTURE_WIRE_MODEL, headers=headers or {}),
             Route.AI_GATEWAY: BindingConfig(
@@ -94,6 +99,31 @@ def test_validate_config_rejects_max_tokens_above_the_declared_output_limit(tmp_
     requested = DEFAULT_MAX_TOKENS if max_tokens is None else max_tokens
     with pytest.raises(ValueError, match=f"max_tokens {requested} exceeds the 4096-token output limit"):
         provider.validate_config(config)
+
+
+@pytest.mark.parametrize(
+    ("declared", "requested", "missing"),
+    [
+        pytest.param(frozenset(), ["read_file", "web_search", "web_fetch"], "web_fetch, web_search", id="none"),
+        pytest.param(frozenset({"web_search"}), ["read_file", "web_search", "web_fetch"], "web_fetch", id="partial"),
+    ],
+)
+def test_validate_config_rejects_undeclared_native_tools(
+    tmp_path: Path, declared: frozenset[str], requested: list[str], missing: str
+):
+    provider = AnthropicProvider(resolver=make_resolver(tmp_path, make_entry(native_tools=declared)))
+    config = make_agent_config(model="fixture-model", tools=requested)
+
+    with pytest.raises(ValueError, match=f"^Unsupported native tools for model 'fixture-model': {missing}$"):
+        provider.validate_config(config)
+
+
+def test_validate_config_accepts_declared_native_tools(tmp_path: Path):
+    provider = AnthropicProvider(
+        resolver=make_resolver(tmp_path, make_entry(native_tools=frozenset({"web_search", "web_fetch"})))
+    )
+
+    provider.validate_config(make_agent_config(model="fixture-model", tools=["read_file", "web_search", "web_fetch"]))
 
 
 def test_build_agent_forwards_agent_configuration(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):

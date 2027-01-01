@@ -1,0 +1,1 @@
+Declare supported native tools per model in the Togo model catalog and refuse agents requesting undeclared native tools.

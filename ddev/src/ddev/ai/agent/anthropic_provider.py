@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import anthropic
 
-from ddev.ai.agent.anthropic_agent import DEFAULT_MAX_TOKENS, NATIVE_TOOL_DEFINITIONS, AnthropicAgent
+from ddev.ai.agent.anthropic_agent import DEFAULT_MAX_TOKENS, AnthropicAgent
 from ddev.ai.agent.anthropic_client import messages_client
 from ddev.ai.agent.base import BaseAgent
 from ddev.ai.config.models import AgentConfig
@@ -74,7 +74,7 @@ class AnthropicProvider:
             canonical, spec = resolved.canonical, resolved.model
         else:
             canonical, spec = self._resolver.model_spec(agent_config.model, provider=ANTHROPIC)
-        unsupported = set(agent_config.tools).intersection(NATIVE_TOOL_NAMES) - NATIVE_TOOL_DEFINITIONS.keys()
+        unsupported = set(agent_config.tools).intersection(NATIVE_TOOL_NAMES) - spec.native_tools
         if unsupported:
             raise ValueError(f"Unsupported native tools for model {canonical!r}: {', '.join(sorted(unsupported))}")
         requested = DEFAULT_MAX_TOKENS if agent_config.max_tokens is None else agent_config.max_tokens

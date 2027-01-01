@@ -11,6 +11,7 @@ from re import escape
 import pytest
 import yaml
 
+from ddev.ai.agent.anthropic_agent import NATIVE_TOOL_DEFINITIONS
 from ddev.ai.model_catalog import (
     ANTHROPIC,
     ANTHROPIC_MESSAGES,
@@ -128,6 +129,19 @@ def test_shipped_catalog_names_are_all_served_by_anthropic():
     resolver = ModelResolver()
 
     assert resolver.names_for(ANTHROPIC) == frozenset((*SHIPPED_DATA["aliases"], *SHIPPED_DATA["models"]))
+
+
+PROTOCOL_NATIVE_TOOLS = {
+    ANTHROPIC_MESSAGES: frozenset(NATIVE_TOOL_DEFINITIONS),
+}
+
+
+def test_shipped_catalog_native_tools_are_supported_by_their_protocol_adapters():
+    resolver = ModelResolver()
+
+    for name, spec in resolver.models.items():
+        for binding in spec.bindings.values():
+            assert spec.native_tools <= PROTOCOL_NATIVE_TOOLS[binding.protocol], (name, binding.protocol)
 
 
 FULL_PRICING = PricingConfig(
@@ -330,7 +344,9 @@ def test_custom_catalog_replaces_shipped(tmp_path: Path):
 
     resolver = ModelResolver(path)
 
-    assert resolver.resolve("fixture-model", route=Route.DIRECT, provider=ANTHROPIC).canonical == "fixture-model"
+    resolved = resolver.resolve("fixture-model", route=Route.DIRECT, provider=ANTHROPIC)
+    assert resolved.canonical == "fixture-model"
+    assert resolved.model.native_tools == frozenset()
     with pytest.raises(ValueError, match="Unknown model 'sonnet'"):
         resolver.resolve("sonnet", route=Route.DIRECT)
 
@@ -407,6 +423,20 @@ def test_catalog_path_expansion(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
             ),
             "Extra inputs are not permitted",
         ),
+        (
+            MINIMAL_CATALOG.replace(
+                "    bindings:",
+                "    native_tools: [read_file]\n    bindings:",
+            ),
+            "Unknown native tool(s): read_file",
+        ),
+        (
+            MINIMAL_CATALOG.replace(
+                "    bindings:",
+                "    native_tools: web_search\n    bindings:",
+            ),
+            "valid frozenset",
+        ),
     ],
     ids=[
         "malformed_yaml",
@@ -425,6 +455,8 @@ def test_catalog_path_expansion(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
         "negative_rate",
         "non_finite_rate",
         "unknown_pricing_field",
+        "unknown_native_tool",
+        "non_list_native_tools",
     ],
 )
 def test_invalid_catalog_error_has_path(tmp_path: Path, catalog: str, match: str):
