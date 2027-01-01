@@ -16,14 +16,14 @@ if TYPE_CHECKING:
 def _load_validations(app: Application) -> dict[str, ValidationConfig]:
     """Read the selected validations from `.ddev/config.toml`.
 
-    If the `/validations` key is absent, all known validations are returned.
+    If the `/validations` key is absent, the default validations are returned.
     Unknown names are warned about and skipped.
     """
-    from ddev.cli.validate.all.orchestrator import VALIDATIONS
+    from ddev.cli.validate.all.orchestrator import VALIDATIONS, default_validations
 
     selected: list[str] | None = app.repo.config.get('/validations', None)
     if selected is None:
-        return VALIDATIONS
+        return default_validations()
 
     result: dict[str, ValidationConfig] = {}
     for name in selected:

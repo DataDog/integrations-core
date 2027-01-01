@@ -356,12 +356,14 @@ def test_on_finalize_handles_post_failure(mock_app):
 # --- load_validations ---
 
 
-def test_load_validations_returns_all_when_config_absent(mock_app):
+def test_load_validations_returns_defaults_when_config_absent(mock_app):
+    """Opt-in validations such as `os-wrapper` would fail repos that never selected them."""
     mock_app.repo.config.get.return_value = None
 
     result = _load_validations(mock_app)
 
-    assert result is VALIDATIONS
+    assert result == {name: config for name, config in VALIDATIONS.items() if config.default}
+    assert 'os-wrapper' not in result
     mock_app.display_warning.assert_not_called()
 
 
