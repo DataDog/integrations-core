@@ -82,6 +82,12 @@ See [service_checks.json][8] for a list of service checks provided by this integ
 
 Need help? Contact [Datadog support][9].
 
+### TLS errors in legacy named-cloud mode
+
+This guidance applies when `openstack_cloud_name` is set and the check runs in legacy mode (`use_legacy_check_version` is `true` or omitted).
+
+If the Agent reports a certificate error when collecting Nova or Neutron data through a proxy, ask your OpenStack administrator to check that those services send their full certificate chains, including any intermediate certificates.
+
 ## Further Reading
 
 Additional helpful documentation, links, and articles:

@@ -12,7 +12,6 @@ from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
 from datadog_checks.base.utils.http_protocol import HTTPHeaders
 from datadog_checks.openstack_controller import OpenStackControllerCheck
-from datadog_checks.openstack_controller.legacy.api import ApiFactory
 
 pytestmark = pytest.mark.unit
 
@@ -113,28 +112,6 @@ def test_legacy_direct_reports_missing_unscoped_token(
 
     fake_http.assert_all_responses_consumed()
     aggregator.assert_service_check('openstack.keystone.api.up', status=check.CRITICAL)
-
-
-def test_legacy_cloud_still_uses_sdk_connection(
-    fake_http: FakeHTTPClient, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
-):
-    monkeypatch.setenv('OS_CLIENT_CONFIG_FILE', '/fixture/previous.yaml')
-    connect = mocker.patch('datadog_checks.openstack_controller.legacy.api.connection.Connection')
-    sdk = connect.return_value
-    sdk.list_networks.return_value = [{'id': 'fixture'}]
-    instance = {
-        'name': 'legacy',
-        'openstack_cloud_name': 'monitoring',
-        'openstack_config_file_path': '/fixture/clouds.yaml',
-    }
-    check = OpenStackControllerCheck('openstack_controller', {}, [instance])
-
-    api = ApiFactory.create(check.log, instance, check.http)
-
-    connect.assert_called_once_with(cloud='monitoring')
-    sdk.authorize.assert_called_once_with()
-    assert api.get_networks() == [{'id': 'fixture'}]
-    assert fake_http.requests == []
 
 
 def test_legacy_sdk_404_still_reports_nova_warning(

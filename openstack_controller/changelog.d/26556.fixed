@@ -1,0 +1,1 @@
+Fix the Neutron network service check reporting CRITICAL for administratively up networks in legacy named-cloud mode.
