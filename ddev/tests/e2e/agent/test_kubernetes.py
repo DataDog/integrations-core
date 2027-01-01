@@ -3,6 +3,7 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import json
 import subprocess
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -13,7 +14,8 @@ from ddev.repo.config import RepositoryConfig
 
 TEST_KUBECONFIG = '/tmp/kubeconfig'
 TEST_NAMESPACE = 'ddev-agent'
-TEST_POD = 'ddev-agent'
+TEST_STATEFULSET = 'ddev-agent'
+TEST_POD = 'ddev-agent-0'
 TEST_CONTAINER = 'agent'
 TEST_PREPARED_MARKER = '/home/.ddev-agent-prepared'
 
@@ -108,7 +110,7 @@ def exec_command_indices(calls: list[list[str]], expected: list[str]) -> list[in
     ]
 
 
-def find_exec_command(calls: list[list[str]], expected: list[str], *, prefix: bool = False) -> int:
+def find_exec_command(calls: list[list[str]], expected: list[str]) -> int:
     matches = []
     for index, command in enumerate(calls):
         if 'exec' not in command or '--' not in command:
@@ -116,8 +118,7 @@ def find_exec_command(calls: list[list[str]], expected: list[str], *, prefix: bo
 
         separator = command.index('--')
         payload = command[separator + 1 :]
-        matches_expected = payload[: len(expected)] == expected if prefix else payload == expected
-        if not matches_expected:
+        if payload != expected:
             continue
 
         kubectl_args = command[:separator]
@@ -146,35 +147,6 @@ def find_copy_command(calls: list[list[str]], source: str, destination: str) -> 
 
     assert len(matches) == 1, f'Expected one kubectl cp from {source!r} to {destination!r}, found {len(matches)}'
     return matches[0]
-
-
-def test_restart_waits_for_agent_before_and_after_restart(agent, mocker):
-    operations = mocker.Mock()
-    execute = mocker.patch.object(agent, '_exec')
-    wait_for_agent = mocker.patch.object(agent, '_wait_for_agent')
-    operations.attach_mock(execute, 'execute')
-    operations.attach_mock(wait_for_agent, 'wait_for_agent')
-
-    agent._restart_agent_process()
-
-    assert operations.mock_calls == [
-        mocker.call.wait_for_agent(),
-        mocker.call.execute(mocker.ANY),
-        mocker.call.wait_for_agent(),
-    ]
-
-
-def test_rejects_container_that_lost_prepared_state(agent, mocker):
-    execute = mocker.patch.object(
-        agent,
-        '_exec',
-        return_value=subprocess.CompletedProcess([], 1),
-    )
-
-    with pytest.raises(RuntimeError, match='may have restarted'):
-        agent._require_prepared()
-
-    execute.assert_called_once_with(['test', '-f', TEST_PREPARED_MARKER], check=False)
 
 
 def test_start_uses_selected_image_rbac_config_and_local_packages(
@@ -209,18 +181,20 @@ def test_start_uses_selected_image_rbac_config_and_local_packages(
     assert resources['ClusterRoleBinding']['metadata']['name'] == 'ddev-agent'
     assert resources['ClusterRoleBinding']['roleRef']['name'] == 'ddev-agent'
     assert resources['ClusterRoleBinding']['subjects'][0]['namespace'] == 'ddev-agent'
-    assert resources['Pod']['metadata']['namespace'] == 'ddev-agent'
-    assert resources['Pod']['spec']['containers'][0]['name'] == 'agent'
-    assert resources['Pod']['spec']['containers'][0]['image'] == 'registry.example.com/datadog-agent:test'
-    assert resources['Pod']['spec']['containers'][0]['imagePullPolicy'] == 'Always'
-    assert resources['Pod']['spec']['serviceAccountName'] == 'ddev-agent'
+    stateful_set = resources['StatefulSet']
+    assert stateful_set['metadata']['namespace'] == 'ddev-agent'
+    assert stateful_set['metadata']['name'] == TEST_STATEFULSET
+    assert stateful_set['spec']['replicas'] == 1
+    pod = stateful_set['spec']['template']
+    assert pod['spec']['containers'][0]['name'] == 'agent'
+    assert pod['spec']['containers'][0]['image'] == 'registry.example.com/datadog-agent:test'
+    assert pod['spec']['containers'][0]['imagePullPolicy'] == 'Always'
+    assert pod['spec']['serviceAccountName'] == 'ddev-agent'
     resource_labels = {'app.kubernetes.io/managed-by': 'ddev'}
-    for kind in ('Namespace', 'ServiceAccount', 'ClusterRole', 'ClusterRoleBinding'):
+    for kind in ('Namespace', 'ServiceAccount', 'ClusterRole', 'ClusterRoleBinding', 'StatefulSet'):
         assert resources[kind]['metadata']['labels'] == resource_labels
-    assert resources['Pod']['metadata']['labels'] == {
-        **resource_labels,
-        'app.kubernetes.io/name': 'ddev-agent',
-    }
+    assert pod['metadata']['labels'] == {**resource_labels, 'app.kubernetes.io/name': 'ddev-agent'}
+    assert stateful_set['spec']['selector']['matchLabels'] == pod['metadata']['labels']
     assert resources['ClusterRole']['rules'] == [
         {'apiGroups': [''], 'resources': ['nodes'], 'verbs': ['get', 'list', 'watch']},
         {
@@ -234,7 +208,7 @@ def test_start_uses_selected_image_rbac_config_and_local_packages(
             'verbs': ['get', 'list', 'watch'],
         },
     ]
-    env = {item['name']: item.get('value') for item in resources['Pod']['spec']['containers'][0]['env']}
+    env = {item['name']: item.get('value') for item in pod['spec']['containers'][0]['env']}
     assert env['DD_API_KEY'] == 'a' * 32
     assert env['DD_SITE'] == 'datadoghq.com'
     assert env['DD_AGENT_TELEMETRY_ENABLED'] == 'false'
@@ -249,7 +223,7 @@ def test_start_uses_selected_image_rbac_config_and_local_packages(
         local_base.name,
         f'{TEST_NAMESPACE}/{TEST_POD}:/home/datadog_checks_base',
     )
-    find_exec_command(
+    install_index = find_exec_command(
         calls,
         [
             '/opt/datadog-agent/embedded/bin/python3',
@@ -261,21 +235,22 @@ def test_start_uses_selected_image_rbac_config_and_local_packages(
             '/home/datadog_checks_base[kube]',
         ],
     )
-    find_copy_command(
+    config_copy_index = find_copy_command(
         calls,
         config_file.name,
         f'{TEST_NAMESPACE}/{TEST_POD}:/etc/datadog-agent/conf.d/velero.d/conf.yaml',
     )
-    find_copy_command(
+    auto_conf_copy_index = find_copy_command(
         calls,
         auto_conf.name,
         f'{TEST_NAMESPACE}/{TEST_POD}:/etc/datadog-agent/conf.d/velero.d/auto_conf.yaml',
     )
-    restart_index = find_exec_command(calls, ['sh', '-c'], prefix=True)
     marker_index = find_exec_command(calls, ['touch', TEST_PREPARED_MARKER])
+    agent_ready_index = find_exec_command(calls, ['agent', 'status'])
     prepared_indices = exec_command_indices(calls, ['test', '-f', TEST_PREPARED_MARKER])
     assert len(prepared_indices) == 1
-    assert start_index < post_install_index < marker_index < restart_index < prepared_indices[0]
+    assert start_index < post_install_index < marker_index < agent_ready_index < prepared_indices[0]
+    assert max(install_index, config_copy_index, auto_conf_copy_index) < marker_index
     assert metadata['kubernetes']['local_packages'] == {
         str(local_base): '[kube]',
         str(integration): '[deps]',
@@ -309,22 +284,87 @@ def test_rejects_unsupported_options_before_creating_resources(agent, run_comman
     run_command.assert_not_called()
 
 
-def test_start_detects_container_replacement_during_restart(agent, app, mocker):
-    def run(command, **kwargs):
-        if command[-2:] == ['config', 'current-context']:
-            return successful_process(command, stdout=b'kind-test\n')
-        if command[-4:] == ['get', 'nodes', '-o', 'json']:
-            nodes = {'items': [{'metadata': {'name': 'kind-control-plane'}, 'spec': {}}]}
-            return successful_process(command, stdout=json.dumps(nodes).encode())
-        # A replaced container no longer carries the marker stamped before the restart.
-        if command[-3:] == ['test', '-f', TEST_PREPARED_MARKER]:
-            return subprocess.CompletedProcess(command, 1)
-        return successful_process(command)
+def agent_container_command(run_command: MagicMock) -> list[str]:
+    create_call = next(call for call in run_command.call_args_list if call.args[0][-3:] == ['create', '-f', '-'])
+    items = json.loads(create_call.kwargs['input'])['items']
+    stateful_set = next(item for item in items if item['kind'] == 'StatefulSet')
+    return stateful_set['spec']['template']['spec']['containers'][0]['command']
 
-    mocker.patch.object(app.platform, 'run_command', side_effect=run)
+
+@pytest.mark.requires_unix
+def test_container_command_given_unprepared_container_waits_before_image_entrypoint(agent, run_command, temp_dir):
+    agent.start(agent_build='', local_packages={}, env_vars={})
+    shell, option, script = agent_container_command(run_command)
+    marker = temp_dir / 'prepared'
+    entrypoint = temp_dir / 'entrypoint.sh'
+    entrypoint.write_text('#!/bin/sh\necho started\n')
+    entrypoint.chmod(0o755)
+    # The real paths only exist in the Agent image, so run the same script against temporary ones.
+    script = script.replace(TEST_PREPARED_MARKER, str(marker)).replace('/bin/entrypoint.sh', str(entrypoint))
+
+    process = subprocess.Popen([shell, option, script], stdout=subprocess.PIPE)
+    try:
+        with pytest.raises(subprocess.TimeoutExpired):
+            process.wait(timeout=0.5)
+        marker.touch()
+        stdout, _ = process.communicate(timeout=10)
+    finally:
+        process.kill()
+
+    assert stdout == b'started\n'
+
+
+@pytest.mark.parametrize(
+    ('previous_logs_returncode', 'expected_requests'),
+    [
+        pytest.param(0, ['previous'], id='container_replaced'),
+        # The exited container is still the current one, so it has no previous logs yet.
+        pytest.param(1, ['previous', 'current'], id='container_not_replaced_yet'),
+    ],
+)
+def test_start_given_agent_exit_during_startup_reports_exited_container_logs(
+    agent, run_command, previous_logs_returncode, expected_requests
+):
+    respond = run_command.side_effect
+
+    def run(command, **kwargs):
+        # The Agent exited, so there is neither a running Agent nor a marker.
+        if command[-2:] == ['agent', 'status'] or command[-3:] == ['test', '-f', TEST_PREPARED_MARKER]:
+            return subprocess.CompletedProcess(command, 1)
+        if '--previous' in command:
+            return subprocess.CompletedProcess(command, previous_logs_returncode)
+        return respond(command, **kwargs)
+
+    run_command.side_effect = run
 
     with pytest.raises(RuntimeError, match='may have restarted'):
         agent.start(agent_build='', local_packages={}, env_vars={})
+
+    log_requests = [
+        'previous' if '--previous' in command else 'current'
+        for command in command_calls(run_command)
+        if 'logs' in command
+    ]
+    assert log_requests == expected_requests
+
+
+def test_start_given_image_config_discards_it_before_agent_starts(agent, run_command):
+    agent.start(agent_build='', local_packages={}, env_vars={})
+
+    calls = command_calls(run_command)
+    # The image's startup copies `/conf.d` over the configuration that ddev installed.
+    discard_index = find_exec_command(
+        calls, ['rm', '-f', '/conf.d/velero.d/conf.yaml', '/conf.d/velero.d/auto_conf.yaml']
+    )
+    assert discard_index < find_exec_command(calls, ['touch', TEST_PREPARED_MARKER])
+
+
+def test_start_given_no_fixture_auto_conf_keeps_image_auto_conf(agent, metadata, run_command):
+    del metadata['kubernetes']['auto_conf']
+
+    agent.start(agent_build='', local_packages={}, env_vars={})
+
+    find_exec_command(command_calls(run_command), ['rm', '-f', '/conf.d/velero.d/conf.yaml'])
 
 
 def test_rejects_non_kind_context_before_inspecting_cluster(agent, app, mocker):
@@ -448,7 +488,7 @@ def test_stop_is_no_op(agent, run_command):
     run_command.assert_not_called()
 
 
-def test_restart_resynchronizes_config_auto_conf_and_editable_sources(
+def test_restart_given_running_environment_prepares_replacement_pod(
     agent, metadata, config_file, temp_dir, run_command
 ):
     local_package = temp_dir / 'velero-source'
@@ -458,21 +498,29 @@ def test_restart_resynchronizes_config_auto_conf_and_editable_sources(
     agent.restart()
 
     calls = command_calls(run_command)
-    package_copy_index = find_copy_command(
+    restart_index = find_kubectl_command(calls, ['rollout', 'restart'])
+    assert f'statefulset/{TEST_STATEFULSET}' in calls[restart_index]
+    rollout_index = find_kubectl_command(calls, ['rollout', 'status'])
+    install_index = find_exec_command(
         calls,
-        local_package.name,
-        f'{TEST_NAMESPACE}/{TEST_POD}:/home/velero-source',
+        [
+            '/opt/datadog-agent/embedded/bin/python3',
+            '-m',
+            'pip',
+            'install',
+            '--disable-pip-version-check',
+            '-e',
+            '/home/velero-source[deps]',
+        ],
     )
     config_copy_index = find_copy_command(
         calls,
         config_file.name,
         f'{TEST_NAMESPACE}/{TEST_POD}:/etc/datadog-agent/conf.d/velero.d/conf.yaml',
     )
-    restart_index = find_exec_command(calls, ['sh', '-c'], prefix=True)
-    prepared_indices = exec_command_indices(calls, ['test', '-f', TEST_PREPARED_MARKER])
-    assert len(prepared_indices) == 2
-    assert package_copy_index < prepared_indices[0] < config_copy_index < restart_index < prepared_indices[1]
-    assert not any('pip' in command for command in calls)
+    marker_index = find_exec_command(calls, ['touch', TEST_PREPARED_MARKER])
+    agent_ready_index = find_exec_command(calls, ['agent', 'status'])
+    assert restart_index < rollout_index < install_index < config_copy_index < marker_index < agent_ready_index
 
 
 def test_restart_rejects_unsafe_local_package_destination(agent, metadata, run_command):

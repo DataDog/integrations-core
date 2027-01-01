@@ -16,20 +16,28 @@ if TYPE_CHECKING:
 
     from ddev.utils.fs import Path
 
-POD_NAME = 'ddev-agent'
+AGENT_NAME = 'ddev-agent'
+# A StatefulSet names its pods after their ordinal, so a replacement pod keeps this name.
+POD_NAME = f'{AGENT_NAME}-0'
 CONTAINER_NAME = 'agent'
 NAMESPACE = 'ddev-agent'
 CLUSTER_RESOURCE_NAME = 'ddev-agent'
 DEFAULT_WAIT_TIMEOUT = 120
 LOCAL_PACKAGES_METADATA = 'local_packages'
 PREPARED_MARKER = '/home/.ddev-agent-prepared'
+# Hold the image's own entrypoint until ddev has installed packages and configuration. The Agent then
+# starts once, already prepared, and ddev never has to restart it through the image's process supervisor.
+CONTAINER_COMMAND = ['sh', '-c', f'until [ -f {PREPARED_MARKER} ]; do sleep 1; done; exec /bin/entrypoint.sh']
 
 
 class KubernetesAgent(AgentInterface):
     """Run the E2E Agent in a disposable, fixture-owned Kubernetes cluster.
 
-    The backend currently supports clusters provisioned by ``kind_run``. It requires
+    The backend currently supports clusters provisioned by `kind_run`. It requires
     exactly one schedulable node and runs one Agent pod in the cluster.
+
+    Packages and configuration live in the container filesystem, so every new container has to be
+    prepared before its Agent starts.
     """
 
     build_config_key = 'docker'
@@ -170,7 +178,7 @@ class KubernetesAgent(AgentInterface):
             ]
         )
 
-        labels = {**self._resource_labels, 'app.kubernetes.io/name': POD_NAME}
+        labels = {**self._resource_labels, 'app.kubernetes.io/name': AGENT_NAME}
 
         image_pull_policy = self._kubernetes_metadata.get('image_pull_policy', 'Always')
         if image_pull_policy not in {'Always', 'IfNotPresent', 'Never'}:
@@ -202,7 +210,7 @@ class KubernetesAgent(AgentInterface):
                 {
                     'apiVersion': 'v1',
                     'kind': 'ServiceAccount',
-                    'metadata': {'name': POD_NAME, 'namespace': self._namespace, 'labels': self._resource_labels},
+                    'metadata': {'name': AGENT_NAME, 'namespace': self._namespace, 'labels': self._resource_labels},
                 },
                 {
                     'apiVersion': 'rbac.authorization.k8s.io/v1',
@@ -220,26 +228,34 @@ class KubernetesAgent(AgentInterface):
                         'name': self._cluster_resource_name,
                     },
                     'subjects': [
-                        {'kind': 'ServiceAccount', 'name': POD_NAME, 'namespace': self._namespace},
+                        {'kind': 'ServiceAccount', 'name': AGENT_NAME, 'namespace': self._namespace},
                     ],
                 },
                 {
-                    'apiVersion': 'v1',
-                    'kind': 'Pod',
-                    'metadata': {'name': POD_NAME, 'namespace': self._namespace, 'labels': labels},
+                    'apiVersion': 'apps/v1',
+                    'kind': 'StatefulSet',
+                    'metadata': {'name': AGENT_NAME, 'namespace': self._namespace, 'labels': self._resource_labels},
                     'spec': {
-                        'serviceAccountName': POD_NAME,
-                        'restartPolicy': 'Always',
-                        'terminationGracePeriodSeconds': 0,
-                        'tolerations': [{'operator': 'Exists'}],
-                        'containers': [
-                            {
-                                'name': CONTAINER_NAME,
-                                'image': agent_build,
-                                'imagePullPolicy': image_pull_policy,
-                                'env': container_env,
-                            }
-                        ],
+                        'replicas': 1,
+                        'serviceName': AGENT_NAME,
+                        'selector': {'matchLabels': labels},
+                        'template': {
+                            'metadata': {'labels': labels},
+                            'spec': {
+                                'serviceAccountName': AGENT_NAME,
+                                'terminationGracePeriodSeconds': 0,
+                                'tolerations': [{'operator': 'Exists'}],
+                                'containers': [
+                                    {
+                                        'name': CONTAINER_NAME,
+                                        'image': agent_build,
+                                        'imagePullPolicy': image_pull_policy,
+                                        'command': CONTAINER_COMMAND,
+                                        'env': container_env,
+                                    }
+                                ],
+                            },
+                        },
                     },
                 },
             ],
@@ -253,11 +269,11 @@ class KubernetesAgent(AgentInterface):
     def _wait_for_pod(self) -> None:
         process = self._captured_kubectl(
             [
-                'wait',
+                'rollout',
+                'status',
                 '--namespace',
                 self._namespace,
-                '--for=condition=Ready',
-                f'pod/{POD_NAME}',
+                f'statefulset/{AGENT_NAME}',
                 f'--timeout={self._wait_timeout}s',
             ]
         )
@@ -273,6 +289,8 @@ class KubernetesAgent(AgentInterface):
             if process.returncode == 0:
                 return
             last_output = self._process_output(process)
+            # If the Agent exited, its replacement container waits for preparation that will not come.
+            self._require_prepared()
             time.sleep(1)
 
         self._show_logs()
@@ -311,6 +329,14 @@ class KubernetesAgent(AgentInterface):
         self._exec(['mkdir', '-p', self._config_dir])
         self._copy_file(auto_conf, f'{self._config_dir}/auto_conf.yaml')
 
+    def _discard_image_config(self) -> None:
+        # The image's startup copies `/conf.d` over the Agent's configuration, after ddev has written its own.
+        image_config_dir = f'/conf.d/{self.integration.name}.d'
+        files = [f'{image_config_dir}/conf.yaml']
+        if self._kubernetes_metadata.get('auto_conf') is not None:
+            files.append(f'{image_config_dir}/auto_conf.yaml')
+        self._exec(['rm', '-f', *files])
+
     def _remember_local_packages(self, local_packages: dict[Path, str]) -> None:
         self._kubernetes_metadata[LOCAL_PACKAGES_METADATA] = {
             str(local_package): features for local_package, features in local_packages.items()
@@ -322,13 +348,15 @@ class KubernetesAgent(AgentInterface):
         local_packages = cast(dict[str, str], self._kubernetes_metadata.get(LOCAL_PACKAGES_METADATA, {}))
         return {Path(path): features for path, features in local_packages.items()}
 
-    def _sync_local_packages(self, *, install: bool = False) -> None:
-        for local_package, features in self._local_packages().items():
-            name = local_package.name
-            if not name or name in {'.', '..'}:
+    def _validate_local_packages(self) -> None:
+        for local_package in self._local_packages():
+            if not local_package.name or local_package.name in {'.', '..'}:
                 raise ValueError(f'Invalid Kubernetes Agent local package path: {local_package}')
 
-            destination = f'/home/{name}'
+    def _sync_local_packages(self, *, install: bool = False) -> None:
+        self._validate_local_packages()
+        for local_package, features in self._local_packages().items():
+            destination = f'/home/{local_package.name}'
             self._exec(['rm', '-rf', destination])
             self._copy_file(str(local_package), destination)
             if install:
@@ -363,9 +391,12 @@ class KubernetesAgent(AgentInterface):
     def _require_prepared(self) -> None:
         process = self._exec(['test', '-f', PREPARED_MARKER], check=False)
         if process.returncode:
+            # Until the replacement starts, the exited container is still the current one.
+            if self._show_logs(previous=True).returncode:
+                self._show_logs()
             raise RuntimeError(
                 'The Kubernetes Agent container is no longer prepared and may have restarted. '
-                'Recreate the environment with `ddev env stop` followed by `ddev env start`.'
+                'If the environment is still running, prepare a new one with `ddev env reload`.'
             )
 
     def start(self, *, agent_build: str | None, local_packages: dict[Path, str], env_vars: dict[str, str]) -> None:
@@ -377,51 +408,32 @@ class KubernetesAgent(AgentInterface):
         self._validate_context()
         self._validate_topology()
         self._create_manifest(self._manifest(agent_build, env_vars))
+        self._remember_local_packages(local_packages)
+        self._prepare_and_start_agent()
+
+    def _prepare_and_start_agent(self) -> None:
         self._wait_for_pod()
         self._run_metadata_commands('start_commands')
-        self._remember_local_packages(local_packages)
         self._sync_local_packages(install=True)
         self._sync_config()
         self._sync_auto_conf()
+        self._discard_image_config()
         self._run_metadata_commands('post_install_commands')
-        # A replacement during restart must lose this marker so the
-        # post-restart check rejects the unprepared container.
+        # The container command starts the Agent once this file exists.
         self._exec(['touch', PREPARED_MARKER])
-        self._restart_agent_process()
+        self._wait_for_agent()
         self._require_prepared()
 
     def stop(self) -> None:
         """Leave cleanup to the fixture that deletes the disposable cluster."""
 
-    def _restart_agent_process(self) -> None:
-        # Pod readiness does not guarantee that s6 has started the Agent process.
-        self._wait_for_agent()
-
-        # The Agent image's s6 finish handler normally shuts down the whole
-        # service tree when the main Agent exits. Remove it before killing the
-        # process so s6 starts a fresh Agent in the same container, preserving
-        # copied configuration and installed packages.
-        restart_command = (
-            'old_pid=$(pidof agent) || exit 1; '
-            'set -- $old_pid; old_pid=$1; '
-            'rm -f /var/run/s6/services/agent/finish; '
-            'kill "$old_pid" || exit 1; '
-            'elapsed=0; '
-            'while kill -0 "$old_pid" 2>/dev/null; do '
-            f'[ "$elapsed" -ge {self._wait_timeout} ] && exit 1; '
-            'sleep 1; elapsed=$((elapsed + 1)); '
-            'done'
-        )
-        self._exec(['sh', '-c', restart_command])
-        self._wait_for_agent()
-
     def restart(self) -> None:
-        self._sync_local_packages()
-        self._require_prepared()
-        self._sync_config()
-        self._sync_auto_conf()
-        self._restart_agent_process()
-        self._require_prepared()
+        self._validate_local_packages()
+        self._kubectl(
+            ['rollout', 'restart', '--namespace', self._namespace, f'statefulset/{AGENT_NAME}'],
+            check=True,
+        )
+        self._prepare_and_start_agent()
 
     def sync_config(self) -> None:
         self._sync_config()
@@ -450,11 +462,11 @@ class KubernetesAgent(AgentInterface):
             check=True,
         )
 
-    def _show_logs(self, *, check: bool = False) -> None:
-        self._kubectl(
-            ['logs', '--namespace', self._namespace, f'pod/{POD_NAME}', '--container', CONTAINER_NAME],
-            check=check,
-        )
+    def _show_logs(self, *, check: bool = False, previous: bool = False) -> subprocess.CompletedProcess:
+        args = ['logs', '--namespace', self._namespace, f'pod/{POD_NAME}', '--container', CONTAINER_NAME]
+        if previous:
+            args.append('--previous')
+        return self._kubectl(args, check=check)
 
     def show_logs(self) -> None:
         self._show_logs(check=True)
